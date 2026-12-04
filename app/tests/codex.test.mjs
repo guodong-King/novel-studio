@@ -3,7 +3,9 @@ import {test, before, after} from "node:test";
 import {mkdir,mkdtemp,readdir,rm,writeFile} from "node:fs/promises";
 import path from "node:path";
 import {tmpdir} from "node:os";
-import {codexArgs, codexEnv, codexEvents, codexTestModel, hasGlobalGuidance, runCodex, writingCatalog} from "../src/lib/model/codex.ts";
+import {codexArgs, codexEvents, codexTestModel, runCodex, writingCatalog} from "../src/lib/model/codex.ts";
+import {codexEnv} from "../src/lib/model/codex-account.ts";
+import {inspectAccountFiles, writingHomePath} from "../src/lib/store/codex-home.ts";
 import {classifyError, emptyMeta, usage} from "../src/lib/model/types.ts";
 import {defaults,resolveModel,readSettings} from "../src/lib/model/settings.ts";
 import {withModelDirectory, dataNames} from "../src/lib/store/managed.ts";
@@ -87,17 +89,20 @@ test("本次通道优先于作品和全局，不把 Claude 的作品型号交给
  await writeText("_shared/模型设置.yaml","通道: API\n正文模型: opus\n");
  const old=await readSettings();assert.equal(old.Codex型号,s.Codex型号);assert.equal(resolveModel(old,"生成正文").channel,"api");
 });
-test("Codex 日志保留结构化诊断但不存凭据，失败没有解析正文",async()=>{
+test("Codex 日志保留结构化诊断但不存凭据，失败没有解析正文",async t=>{
  const secret="sk-synthetic-credential-12345";
  const fixture=path.join(root,"cli.mjs");
  await writeFile(fixture,"console.log(JSON.stringify({type:'thread.started',thread_id:'fixture'}));console.log(JSON.stringify({type:'turn.failed',error:{message:'401 Bearer "+secret+"'}}));");
- const adapter={call:c=>withModelDirectory(c.system,cwd=>runCodex(c,cwd,[fixture],"absent",process.execPath))};
+ const home=await writingHomePath(await mkdtemp(path.join(tmpdir(),"模拟专用家目录-")));
+ t.after(()=>rm(home,{recursive:true}));
+ const account={home,validHome:true,files:[],installed:true,loggedIn:true,label:"已登录",version:"样例",notice:""};
+ const adapter={call:c=>withModelDirectory(c.system,cwd=>runCodex(c,cwd,[fixture],account,codexEnv(home),process.execPath))};
  await assert.rejects(loggedCall(job,undefined,adapter),/未登录/);
  const [r]=await listLogs(job.book);const log=await readLog(job.book,r.key);
  assert.ok(log.meta.raw.includes("thread.started"));assert.equal(log.meta.codex.threadId,"fixture");
  assert.equal(log.meta.codex.toolEvents,0);assert.equal(log.text,"");assert.ok(!JSON.stringify(log).includes(secret));
  assert.deepEqual(log.meta.argv,[process.execPath,fixture]);assert.ok(log.meta.cwd);
- const env=codexEnv();assert.equal(env.CODEX_HOME,process.env.CODEX_HOME);assert.equal(env.OPENAI_API_KEY,undefined);
+ const env=codexEnv(home);assert.equal(env.CODEX_HOME,home);assert.equal(env.OPENAI_API_KEY,undefined);
 });
 test("Codex 和 Claude 争用同一个锁，忙时不启动第二个通道",async()=>{
  const orig=channels.claude;let release;
@@ -122,7 +127,7 @@ test("旧候选不伪造来源，两通道的候选保留来源，选定后清�
 });
 test("全局说明检测只针对 AGENTS 文件；有全局说明时不声称已隔离",async()=>{
  const home=path.join(root,"context-home");await mkdir(home);
- assert.equal(await hasGlobalGuidance(home),false);await writeFile(path.join(home,"AGENTS.override.md"),"全局说明");
- assert.equal(await hasGlobalGuidance(home),true);
+ assert.deepEqual(await inspectAccountFiles(home),[]);await writeFile(path.join(home,"AGENTS.override.md"),"全局说明");
+ assert.deepEqual(await inspectAccountFiles(home),["AGENTS.override.md"]);
 });
 

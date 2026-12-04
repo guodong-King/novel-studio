@@ -18,7 +18,8 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
         <p>工具：{x?.toolEvents ? "已阻止，输出已丢弃" : x?.completed ? "已关闭" : "未确认"}{x && `（本次工具事件 ${x.toolEvents} 个）`}</p>
         <p>运行目录：{log.meta.cwd ? log.meta.cwd+"（空目录）" : "未启动"}</p>
         <p>系统提示：{log.meta.argv.some(v=>v.startsWith("model_instructions_file="))?"已替换为本次写作指令":"未替换"}</p>
-        <p>AGENTS.md：{x?.agents==="absent"?"未加载":x?.agents==="present"?"存在全局说明，未隔离":"未确认"}</p>
+        {x?.writingHome && <p>家目录：写作专用（{x.writingHome}）</p>}
+        <p>AGENTS.md：{x?.agents==="absent" ? (x.writingHome?"专用目录中不存在":"未加载") : x?.agents==="present"?"存在全局说明，未隔离":"未确认"}</p>
         {x && <><p>型号：{x.reportedModel ?? x.model}（{x.reportedModel?"由模型通道回报":"启动时指定，事件流未另报型号"}）</p>
           <p>思考深度：{effortNames[x.effort]} · 会话编号：{x.threadId??"未建立"}</p></>}</div>}
       {log.channel==="claude" && <div className="hint">

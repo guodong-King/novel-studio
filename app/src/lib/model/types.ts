@@ -11,7 +11,7 @@ export interface Meta {
   argv: string[]; cwd: string | null; raw: string; stderr: string;
   codex?: { threadId: string | null; model: string; effort: Effort; toolEvents: number;
     agents: "absent" | "present" | "unknown"; completed: boolean; reportedModel?: string;
-    cachedInputTokens?: number; reasoningTokens?: number };
+    cachedInputTokens?: number; reasoningTokens?: number; writingHome?: string };
   init: { tools: string[]; mcp_servers: unknown[]; model: string; plugins?: unknown[]; skills?: string[] } | null;
 }
 export const emptyMeta = (): Meta => ({ argv: [], cwd: null, raw: "", stderr: "", init: null });

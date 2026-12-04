@@ -1,53 +1,17 @@
 import path from "node:path";
-import { homedir } from "node:os";
-import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { withModelDirectory } from "../store/managed.ts";
-import { connectionBlocks, payload } from "../context/payload.ts";
-import { hasCode } from "../store/paths.mjs";
+import { inspectAccountFiles, writingHomePath } from "../store/codex-home.ts";
+import { readSettings } from "./settings.ts";
+import { codexEntry, codexEnv, sendBlocker, writingAccount, type WritingAccount } from "./codex-account.ts";
 import { streamCli } from "./cli-process.ts";
 import { classifyError, emptyMeta, ModelError, usage, type Call, type Channel, type Effort, type Meta } from "./types.ts";
 
-const exec = promisify(execFile);
-export const codexWritingModel = "gpt-6.2-astra";
-export const codexTestModel = "gpt-6-luna";
-export const guidanceNotice = "本机 Codex 会带入全局工作说明（AGENTS.md），无法单独关闭。未发送书稿，请选择 Claude 订阅。";
+export { codexTestModel } from "./channel-info.ts";
 
 export function redactCodex(text: string) {
   return text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,"Bearer 〔已隐藏〕")
     .replace(/\bsk-[\w-]{10,}/g,"〔已隐藏〕")
     .replace(/("(?:access_token|refresh_token|id_token|api_key)"\s*:\s*")[^"]+/gi,'$1〔已隐藏〕');
-}
-
-export function codexEntry() {
-  if (process.platform !== "win32") return "codex";
-  const triple = process.arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
-  const pkg = "node_modules/@openai/codex";
-  const vendor = "vendor/" + triple + "/bin/codex.exe";
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
-    for (const file of ["codex.exe", pkg + "/node_modules/@openai/codex-win32-" + process.arch + "/" + vendor, pkg + "/" + vendor]) {
-      const exe = path.join(dir,file);
-      if (existsSync(exe)) return exe;
-    }
-  }
-  throw new ModelError("未安装 Codex CLI，未找到可执行程序。");
-}
-export function codexEnv() {
-  const env = {...process.env};
-  for (const key of Object.keys(env)) {
-    if (/^(CODEX_|OPENAI_|CHATGPT_|CLAUDE|ANTHROPIC|RUST_LOG$|RUST_BACKTRACE$|OTEL_)/i.test(key) && key.toUpperCase() !== "CODEX_HOME") delete env[key];
-  }
-  return env;
-}
-export async function hasGlobalGuidance(home = process.env.CODEX_HOME || path.join(homedir(),".codex")) {
-  // 只检查两个公开说明文件的元数据，从不打开认证文件或枚举用户目录。
-  for (const name of ["AGENTS.override.md","AGENTS.md"]) {
-    try { if ((await stat(path.join(home,name))).size > 0) return true; }
-    catch (e) { if (!hasCode(e,"ENOENT")) throw new ModelError("无法确认是否有全局工作说明，未发送书稿。"); }
-  }
-  return false;
 }
 
 // 使用 CLI 支持的本次调用专用模型目录。工具能力来自模型目录，并非都有 --disable 开关。
@@ -123,24 +87,24 @@ export function codexEvents(meta: Meta) {
   }
   return {receive,result};
 }
-async function status() {
-  let exe:string, version:string;
-  const opts={windowsHide:true,timeout:10000,env:codexEnv()};
-  try { exe=codexEntry(); version=(await exec(exe,["--version"],opts)).stdout.trim(); }
-  catch { return {installed:false,loggedIn:false,label:"未安装或无法启动"}; }
+export async function runCodex(call:Call,cwd:string,argv:string[],account:WritingAccount,env=codexEnv(account.home),exe=codexEntry()) {
+  // 在真正传入 stdin 前核对实际路径、子进程环境和当下的说明文件。
   try {
-    const result=await exec(exe,["login","status"],opts);
-    const loggedIn=/Logged in using ChatGPT/i.test(result.stdout+"\n"+result.stderr);
-    return {installed:true,version,loggedIn,label:loggedIn?"已登录（ChatGPT 订阅）":"未使用 ChatGPT 订阅登录"};
-  } catch { return {installed:true,version,loggedIn:false,label:"未登录或无法确认登录状态"}; }
-}
-export async function runCodex(call:Call,cwd:string,argv:string[],agents:"absent"|"present"|"unknown",exe=codexEntry()) {
+    if (await writingHomePath(account.home) !== account.home) throw new Error("写作专用目录的位置已变化，请刷新状态。");
+    const files=await inspectAccountFiles(account.home);
+    const notice=sendBlocker({...account,files},env);
+    if (notice) throw new Error(notice);
+  } catch (err) {
+    throw new ModelError(err instanceof Error ? err.message : "无法确认写作专用目录，未发送资料。");
+  }
   const meta=emptyMeta();
-  meta.argv=[exe,...argv];meta.cwd=cwd;
-  meta.codex={threadId:null,model:call.model,effort:call.effort ?? "medium",toolEvents:0,agents,completed:false};
+  meta.cwd=cwd;
+  meta.codex={threadId:null,model:call.model,effort:call.effort ?? "medium",toolEvents:0,
+    agents:"absent",completed:false,writingHome:account.home};
+  meta.argv=[exe,...argv];
   const events=codexEvents(meta);
   try {
-    const code=await streamCli(call,meta,codexEnv(),line=>events.receive(redactCodex(line)));
+    const code=await streamCli(call,meta,env,line=>events.receive(redactCodex(line)));
     return events.result(code,call);
   } catch(e) {
     throw new ModelError(redactCodex(e instanceof Error ? e.message : "Codex 调用失败。"),meta);
@@ -150,17 +114,13 @@ export async function runCodex(call:Call,cwd:string,argv:string[],agents:"absent
   }
 }
 export const codex: Channel = {
-  status,
+  async status() { return writingAccount((await readSettings()).Codex专用目录); },
   async call(call) {
-    const present=await hasGlobalGuidance();
-    if (present) {
-      const test = payload(connectionBlocks());
-      if (call.purpose!=="测试调用" || call.system!==test.system || call.input!==test.input) throw new ModelError(guidanceNotice);
-    }
-    const login=await status();
-    if (!login.loggedIn) throw new ModelError(login.label+"，请先在 Codex 登录 ChatGPT。");
+    const account=await writingAccount((await readSettings()).Codex专用目录);
+    const env=codexEnv(account.home);
+    if (account.notice) throw new ModelError(account.notice);
     const effort=call.effort ?? "medium";
-    return withModelDirectory(call.system,(cwd,prompt)=>runCodex(call,cwd,codexArgs(cwd,prompt,call.model,effort),present?"present":"absent"),
+    return withModelDirectory(call.system,(cwd,prompt)=>runCodex(call,cwd,codexArgs(cwd,prompt,call.model,effort),account,env),
       writingCatalog(call.model,effort));
   },
 };

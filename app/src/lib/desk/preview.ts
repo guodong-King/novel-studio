@@ -7,11 +7,11 @@ import { StoreError } from "../store/paths.mjs";
 import { addDraft, requireConfirmed } from "./index.ts";
 import { parseBeats } from "./format.ts";
 import type { ChannelId } from "../model/types.ts";
-import { guidanceNotice, hasGlobalGuidance } from "../model/codex.ts";
+import { writingAccount } from "../model/codex-account.ts";
 
 async function snapshot(book: string, req: ContextRequest, override?: ChannelId) {
   const [blocks, settings, meta] = await Promise.all([assembleContext(book,req), readSettings(), bookMetadata(book)]);
-  return { book, req, blocks, ...resolveModel(settings, req.purpose, meta, override), created: Date.now() };
+  return { book, req, blocks, ...resolveModel(settings, req.purpose, meta, override), homeSetting:settings.Codex专用目录, created: Date.now() };
 }
 type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 const state = globalThis as typeof globalThis & { novelPreviews?: Map<string,Snapshot> };
@@ -22,7 +22,7 @@ export async function prepare(book: string, req: ContextRequest, override?: Chan
   if (previews.size >= 64) previews.delete(previews.keys().next().value!);
   const id = randomUUID();
   previews.set(id, view);
-  const notice = view.channel==="codex" && await hasGlobalGuidance() ? guidanceNotice : "";
+  const notice = view.channel==="codex" ? (await writingAccount(view.homeSetting)).notice : "";
   return { id, blocks: view.blocks, model: view.model, window: view.window, channel: view.channel, effort:view.effort, notice };
 }
 export function sendPreview(book: string, id: string, selected: number[], jobId: string, signal?: AbortSignal) {
@@ -30,7 +30,7 @@ export function sendPreview(book: string, id: string, selected: number[], jobId:
     const p = previews.get(id);
     if (!p || p.book !== book || Date.now() - p.created > 3600000) throw new StoreError("预览已过期，请重新预览后发送。");
     const { purpose, chapter, sceneId } = p.req;
-    if (p.channel==="codex" && await hasGlobalGuidance()) throw new StoreError(guidanceNotice);
+    if (p.channel==="codex" && (await readSettings()).Codex专用目录!==p.homeSetting) throw new StoreError("写作专用目录已更改，请重新预览后发送。");
     if (purpose === "生成正文") await requireConfirmed(book, sceneId ?? "");
     const blocks = p.blocks.map(b => ({ ...b, selected: selected.includes(b.number) }));
     const r = await loggedCall({ ...p, purpose, blocks }, s);

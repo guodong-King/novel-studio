@@ -30,6 +30,8 @@ export function ModelSettings({initial}:{initial:Settings}) {
       <div className="settings-row">{(["生成超时秒","测试超时秒"] as const).map(k=><label key={k}>{k==="生成超时秒"?"写作等候上限":"测试等候上限"}（秒）
         <input type="number" min="1" max="86400" required value={s[k]} onChange={e=>change(k,Number(e.target.value))}/></label>)}</div>
       <h3>Codex 订阅</h3>
+      <label>写作专用 Codex 目录<input required value={s.Codex专用目录} onChange={e=>change("Codex专用目录",e.target.value)}/>
+        <small>使用项目外的独立文件夹。改到新目录后，需要在其中单独登录。</small></label>
       <div className="settings-row"><label>写作型号（可自填）<input required list="codex-models" value={s.Codex型号} onChange={e=>change("Codex型号",e.target.value)}/></label>
         <datalist id="codex-models">{["gpt-6.2-astra","gpt-6.2-sol","gpt-6-luna"].map(n=><option key={n} value={n}/>)}</datalist>
         <label>思考深度<select value={s.Codex推理档位} onChange={e=>change("Codex推理档位",e.target.value as Effort)}>

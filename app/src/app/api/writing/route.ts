@@ -2,8 +2,10 @@ import { jsonBody, inputText, apiError } from "../../../lib/http";
 import { StoreError } from "../../../lib/store/paths.mjs";
 import { bookRoot } from "../../../lib/store/library";
 import { readSettings, saveSettings, resolveModel, type Settings } from "../../../lib/model/settings";
-import { connectionBlocks } from "../../../lib/context/payload";
-import { cancelJob, runJob } from "../../../lib/model";
+import { block, connectionBlocks } from "../../../lib/context/payload";
+import { cancelJob, exclusive, runJob } from "../../../lib/model";
+import { accountAction } from "../../../lib/model/codex-account";
+import { randomUUID } from "node:crypto";
 import { getScene, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
 import { prepare, sendPreview } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
@@ -24,6 +26,21 @@ async function action(req: Request) {
   switch (b.action) {
     case "cancel": cancelJob(jobId()); return {};
     case "saveSettings": await saveSettings(b.settings as Settings); return {};
+    case "codexLogin":
+    case "codexLogout": {
+      const action = b.action==="codexLogin" ? "login" : "logout";
+      if (action==="logout" && b.confirmed!==true) throw new StoreError("请在页面内确认退出写作专用登录。");
+      const settings = await readSettings();
+      await exclusive(randomUUID(),()=>accountAction(settings.Codex专用目录,inputText(b.home),action));
+      return {};
+    }
+    case "codexIsolation": {
+      const settings = await readSettings();
+      return runJob({...resolveModel(settings,"隔离自检",{},"codex"),book:"_shared",purpose:"隔离自检",
+        blocks:[block(1,"隔离自检",[],"请如实核对本次收到的文字，不猜测，不调用工具。"),
+          block(10,"自检问题",[],"除系统提示和本条消息外，你是否收到任何工作方式说明或项目说明？如有，请逐字引述一句；如无，只回复“未收到”。")]
+      },req.signal,jobId());
+    }
     case "test": {
       const model = resolveModel(await readSettings(),"测试调用",{},subscriptionChoice(b.channel));
       return runJob({ ...model, book: "_shared", purpose: "测试调用",

@@ -40,14 +40,16 @@ export async function loggedCall(job: Job, signal?: AbortSignal, adapter = chann
     const result = await adapter.call(call);
     Object.assign(log, result);
   } catch (err) {
+    // 未过发送前检查，不把没发出去的书稿记为一次订阅调用。
+    if (channel==="codex" && err instanceof ModelError && !err.meta.argv.length) throw err;
     if (err instanceof ModelError) log.meta = err.meta;
     log.error = err instanceof StoreError ? err.message : "调用没有完成。" + (err instanceof Error ? err.message : "");
   }
   log.durationMs = Date.now() - start;
   const key = await saveLog(log);
-  if (log.error) throw new StoreError(log.error);
+  if (log.error) throw new StoreError(log.error + (purpose==="隔离自检" && log.meta.codex ? " 本次工具事件 "+log.meta.codex.toolEvents+" 个。" : ""));
   return { key, text: log.text, usage: log.usage, durationMs: log.durationMs,
-    model: log.meta.codex?.reportedModel ?? log.meta.init?.model ?? model };
+    model: log.meta.codex?.reportedModel ?? log.meta.init?.model ?? model, toolEvents:log.meta.codex?.toolEvents };
 }
 export function runJob(job: Job, signal?: AbortSignal, id: string = randomUUID()) {
   return exclusive(id, s => loggedCall(job, s), signal);
