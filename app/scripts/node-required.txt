@@ -1,0 +1,2 @@
+未找到 Node.js。请到 https://nodejs.org 安装长期支持版（LTS），再双击启动。
+按任意键关闭这个窗口。

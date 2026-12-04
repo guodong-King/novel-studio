@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light;
+  --paper: #f7f6f1;
+  --ink: #222e28;
+  --muted: #606b63;
+  --rule: #d8dcd1;
+  --serif: "STIX Two Text", "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.65 "Source Sans 3", "Microsoft YaHei", sans-serif; }
+.top-bar { background: #223e36; color: #f7f7ef; }
+.bar-inner, main { width: min(1080px, calc(100% - 64px)); margin-inline: auto; }
+.bar-inner { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.brand { display: inline-flex; align-items: center; gap: 13px; font: bold 22px var(--serif); letter-spacing: .07em; color: inherit; text-decoration: none; }
+.brand:focus-visible { outline: 2px solid white; outline-offset: 5px; }
+.book-mark { display: flex; align-items: flex-end; gap: 2px; height: 24px; border-bottom: 2px solid #e4ddbc; padding-bottom: 2px; }
+.book-mark i { width: 4px; height: 16px; background: #e4ddbc; }
+.book-mark i:nth-child(2) { height: 19px; }
+.book-mark i:last-child { transform: rotate(-14deg); margin-left: 2px; }
+.context { display: flex; gap: 12px; align-items: center; font-size: 14px; }
+.context span { color: #c3cfbf; }
+.context b { border-left: 1px solid #72857b; padding-left: 12px; font-weight: 500; }
+main { padding-block: clamp(38px, 7vw, 86px); }
+.shelf-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid #b8c2b6; margin-bottom: 28px; }
+h1, h2, p, dl, dd { margin: 0; }
+h1, h2 { font-family: var(--serif); }
+h1 { font-size: clamp(34px, 5vw, 49px); line-height: 1.25; letter-spacing: .045em; }
+.shelf-heading p { color: var(--muted); margin-top: 9px; font-size: 14px; }
+button { display: inline-flex; gap: 7px; align-items: center; padding: 9px 13px; font: inherit; font-size: 14px; background: #eaede6; color: #677068; border: 1px solid #ccd3c8; border-radius: 5px; cursor: not-allowed; }
+button small { border-left: 1px solid #bfc7bb; padding-left: 8px; }
+.empty, .book-card { background: #fffef9; border: 1px solid var(--rule); border-radius: 7px; }
+.empty { min-height: 320px; display: grid; justify-items: center; align-content: center; padding: 34px 20px; text-align: center; }
+.empty h2 { font-size: 24px; margin: 25px 0 6px; }
+.empty p, .premise { color: var(--muted); font-size: 15px; }
+.shelf-picture { display: flex; align-items: end; justify-content: center; gap: 3px; width: 90px; height: 55px; border-bottom: 3px solid #788679; }
+.shelf-picture i { display: block; position: relative; background: #aab9a7; border: 1px solid #6f8270; width: 13px; height: 39px; border-radius: 2px 2px 0 0; }
+.shelf-picture i::after { content: ""; position: absolute; inset: 5px 2px auto; height: 3px; border-block: 1px solid #657767; }
+.shelf-picture i:nth-child(2) { height: 46px; width: 15px; background: #e5dbc0; }
+.shelf-picture i:nth-child(3) { width: 9px; height: 34px; background: #d9dfcf; }
+.shelf-picture i:last-child { height: 40px; background: #b8c5bb; transform: rotate(-13deg); transform-origin: bottom right; margin-left: 8px; }
+.book-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 18px; }
+.book-card { padding: 24px; border-top: 3px solid #727f6a; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.card-heading { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.card-heading h2 { font-size: 25px; }
+.status { color: #375643; background: #e8eee3; padding: 2px 9px; border-radius: 3px; font-size: 13px; }
+.premise, .notice { margin-block: 12px; }
+.notice { color: #79562c; font-size: 14px; }
+.book-details { display: flex; flex-wrap: wrap; gap: 8px 28px; border-top: 1px solid var(--rule); margin-top: auto; padding-top: 12px; font-size: 14px; }
+.book-details dt { font-size: 12px; color: var(--muted); }
+@media (max-width: 540px) {
+  .bar-inner, main { width: calc(100% - 32px); }
+  .bar-inner { min-height: 60px; }
+  .shelf-heading { flex-wrap: wrap; }
+  .book-card { padding: 18px; }
+}

@@ -1,0 +1,105 @@
+import path from "node:path";
+import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
+import { atomicWrite } from "./atomic.ts";
+import { checkedPath, getPaths, hasCode, StoreError, studioPath } from "./paths.mjs";
+import { nextStamp, stampPattern } from "./snapshots.mjs";
+
+async function withMessage<T>(message: string, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(message, { cause: error });
+  }
+}
+
+export function readText(relPath: string) {
+  return withMessage("未能读取文件，请确认文件仍在原处且可以打开。", async () =>
+    readFile(await studioPath(relPath), "utf8"));
+}
+
+export function listDir(relPath: string) {
+  return withMessage("未能打开文件夹，请确认它仍在原处且可以打开。", async () =>
+    readdir(await studioPath(relPath), { withFileTypes: true }));
+}
+
+export function fileModifiedAt(relPath: string) {
+  return withMessage("未能读取文件的修改时间。", async () =>
+    (await stat(await studioPath(relPath))).mtimeMs);
+}
+
+function historyDir(relPath: string) {
+  return checkedPath(getPaths().data, path.join("history", relPath));
+}
+
+function versionStamp(name: string, extension: string) {
+  if (!name.endsWith(extension)) return null;
+  const stamp = name.slice(0, name.length - extension.length);
+  return stampPattern.test(stamp) ? stamp : null;
+}
+
+async function versions(dir: string, extension: string) {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter(item => item.isFile() && versionStamp(item.name, extension))
+      .map(item => item.name).sort().reverse();
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return [];
+    throw error;
+  }
+}
+
+export function listHistory(relPath: string) {
+  return withMessage("未能读取历史版本列表。", async () => {
+    const target = await studioPath(relPath);
+    return versions(await historyDir(relPath), path.extname(target));
+  });
+}
+
+export function readHistory(relPath: string, versionId: string) {
+  return withMessage("未能打开这个历史版本，请确认它仍在原处。", async () => {
+    const target = await studioPath(relPath);
+    if (!versionStamp(versionId, path.extname(target))) throw new StoreError("历史版本名称无效。");
+    return readFile(await checkedPath(await historyDir(relPath), versionId), "utf8");
+  });
+}
+
+// 单用户也可能连续点两次保存。按调用顺序完成读旧稿、存历史、换新稿。
+let pending: Promise<void> = Promise.resolve();
+
+export function writeText(relPath: string, content: string) {
+  const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () => {
+    const target = await studioPath(relPath, true);
+    let original: string | undefined;
+    try {
+      original = await readFile(target, "utf8");
+    } catch (error) {
+      if (!hasCode(error, "ENOENT")) throw error;
+    }
+    if (original === content) return;
+    await mkdir(path.dirname(target), { recursive: true });
+    let savedVersion: string | undefined;
+    if (original !== undefined) {
+      const dir = await historyDir(relPath);
+      const ext = path.extname(target);
+      await mkdir(dir, { recursive: true });
+      const [latest] = await versions(dir, ext);
+      const stamp = nextStamp(latest ? [latest.slice(0, latest.length - ext.length)] : []);
+      savedVersion = path.join(dir, stamp + ext);
+      await atomicWrite(savedVersion, original);
+    }
+    try {
+      await atomicWrite(target, content);
+    } catch (error) {
+      if (savedVersion) await unlink(savedVersion);
+      throw error;
+    }
+  }));
+  pending = save.catch(() => {});
+  return save;
+}
+
+export async function restoreHistory(relPath: string, versionId: string) {
+  await studioPath(relPath, true);
+  await writeText(relPath, await readHistory(relPath, versionId));
+}
