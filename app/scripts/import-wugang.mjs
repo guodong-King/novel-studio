@@ -2,6 +2,7 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { writeText } from "../src/lib/store/index.ts";
+import { writeImportDoc } from "../src/lib/import/write-doc.ts";
 import { checkedPath, getPaths, hasCode, studioPath } from "../src/lib/store/paths.mjs";
 import { makeReport } from "../src/lib/import/audit.ts";
 import { book, makeFiles, names, reportPath } from "../src/lib/import/wugang.ts";
@@ -37,7 +38,7 @@ async function importWugang() {
     files.set(rel, await readFile(await checkedPath(root, rel), "utf8"));
   }
   for (const [rel, content] of out) {
-    if (rel.startsWith("docs/")) await writeText(rel.slice(5), content, "docs");
+    if (rel.startsWith("docs/")) await writeImportDoc(rel.slice(5), content);
     else await writeText(rel.slice("studio/".length), content);
     await record(rel);
   }
@@ -54,7 +55,7 @@ async function importWugang() {
     }
   }
   const { report, counts } = makeReport(src, files, scenes);
-  await writeText(path.basename(reportPath), report, "docs");
+  await writeImportDoc(path.basename(reportPath), report);
   console.log(`《雾港》导入完成，${scenes.length} 个场景。已归位 ${counts[0]} 行，仅存归档 ${counts[1]} 行，找不到去处 ${counts[2]} 行。\n核对报告：${path.join(root, reportPath)}`);
 }
 

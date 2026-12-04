@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { hasCode } from "./paths.mjs";
 
 /** 仅供存储层使用，调用方须先检查目标路径。 */
-export async function atomicWrite(target: string, content: string, replace = rename) {
+export async function atomicWrite(target: string, content: string | Uint8Array, replace = rename) {
   const temp = path.join(path.dirname(target), `.novel-studio-${randomUUID()}.tmp`);
   const handle = await open(temp, "wx");
   try {

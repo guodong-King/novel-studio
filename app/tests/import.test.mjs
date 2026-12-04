@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { parse } from "yaml";
 import { makeReport } from "../src/lib/import/audit.ts";
 import { makeFiles, names } from "../src/lib/import/wugang.ts";
-import { writeText } from "../src/lib/store/index.ts";
+import { writeImportDoc } from "../src/lib/import/write-doc.ts";
 
 const project = fileURLToPath(new URL("../../", import.meta.url));
 const importer = path.join(project, "app/scripts/import-wugang.mjs");
@@ -193,7 +193,7 @@ describe("《雾港》首次导入", () => {
     await assert.rejects(launch(newRoot), err => err.code === 1 && /已存在，拒绝导入/.test(err.stderr));
     assert.equal(await readFile(reportName, "utf8"), report);
     for (const p of ["框架设计.md", "../studio/_shared/写作流程.md"]) {
-      await assert.rejects(writeText(p, "", "docs"), /只能保存指定/);
+      await assert.rejects(writeImportDoc(p, ""), /只能保存指定/);
     }
   });
 });

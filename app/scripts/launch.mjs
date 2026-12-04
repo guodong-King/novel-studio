@@ -1,7 +1,8 @@
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readdir, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { getPaths, hasCode, StoreError } from "../src/lib/store/paths.mjs";
@@ -127,8 +128,13 @@ async function launch() {
     return useRunningStudio();
   }
   try {
-    if (!await fileInfo(path.join(appDir, "node_modules"))) {
-      console.log("首次启动，正在安装所需组件，请保持网络连接……");
+    const manifest = JSON.parse(await readFile(path.join(appDir, "package.json"), "utf8"));
+    const resolve = createRequire(import.meta.url).resolve;
+    const missing = Object.keys(manifest.dependencies).some(name => {
+      try { resolve(name); return false; } catch { return true; }
+    });
+    if (missing) {
+      console.log("正在安装新版本所需的组件，请保持网络连接……");
       // 即使是生产启动，首次构建也需要本地的 TypeScript。
       await npm(["install", "--include=dev", "--no-fund", "--no-audit"], "组件安装失败，请检查网络连接并确认已安装完整版 Node.js，然后重试。");
     }

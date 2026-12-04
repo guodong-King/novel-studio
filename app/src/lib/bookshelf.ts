@@ -2,6 +2,7 @@ import { parse } from "yaml";
 import { fileModifiedAt, listDir, readText } from "./store/index.ts";
 import { hasCode } from "./store/paths.mjs";
 import { countStoryWords } from "./word-count.ts";
+import { visibleName } from "./store/library.ts";
 
 export interface ShelfBook {
   folder: string;
@@ -11,14 +12,16 @@ export interface ShelfBook {
   words?: number;
   modified?: number;
   notice?: string;
+  archived?: boolean;
 }
 
-async function bookStats(book: string) {
+export async function bookStats(book: string) {
   let modified = 0;
   let words = 0;
   async function visit(relative: string) {
     const directory = relative ? `${book}/${relative}` : book;
     for (const entry of await listDir(directory)) {
+      if (!visibleName(entry.name)) continue;
       const child = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) await visit(child);
       if (!entry.isFile()) continue;
@@ -33,7 +36,7 @@ async function bookStats(book: string) {
   return { words, modified };
 }
 
-async function scanBook(folder: string): Promise<ShelfBook | null> {
+async function scanBook(folder: string, includeArchived: boolean): Promise<ShelfBook | null> {
   const directory = `books/${folder}`;
   const book: ShelfBook = { folder, title: folder };
   try {
@@ -46,7 +49,10 @@ async function scanBook(folder: string): Promise<ShelfBook | null> {
     } catch {
       return { ...book, notice: "作品资料的格式有误，暂时无法显示。请检查这部作品的 book.yaml。" };
     }
-    if (metadata.已归档 === true) return null;
+    if (metadata.已归档 === true) {
+      if (!includeArchived) return null;
+      book.archived = true;
+    }
     const missing: string[] = [];
     function field(key: string) {
       const value = metadata[key];
@@ -64,7 +70,7 @@ async function scanBook(folder: string): Promise<ShelfBook | null> {
   }
 }
 
-export async function scanBookshelf(): Promise<ShelfBook[]> {
+export async function scanBookshelf(includeArchived = false): Promise<ShelfBook[]> {
   let folders;
   try {
     folders = await listDir("books");
@@ -74,8 +80,8 @@ export async function scanBookshelf(): Promise<ShelfBook[]> {
   }
   const books: ShelfBook[] = [];
   for (const folder of folders) {
-    if (!folder.isDirectory()) continue;
-    const book = await scanBook(folder.name);
+    if (!folder.isDirectory() || !visibleName(folder.name)) continue;
+    const book = await scanBook(folder.name, includeArchived);
     if (book) books.push(book);
   }
   return books.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.folder.localeCompare(b.folder, "zh-CN"));

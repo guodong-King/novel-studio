@@ -3,10 +3,10 @@ export function TopBar({ currentWork }: { currentWork: string }) {
     <header className="top-bar">
       <div className="bar-inner">
         <a className="brand" href="/" aria-label="小说工作室，返回书架">
-          <span className="book-mark" aria-hidden="true"><i /><i /><i /></span>
-          小说工作室
+          <span className="book-mark" aria-hidden="true"><i /><i /><i /></span>小说工作室
         </a>
-        <div className="context"><span>当前作品</span><b>{currentWork}</b></div>
+        <strong className="context">{currentWork}</strong>
+        <nav aria-label="工作室导航"><a href="/">回书架</a><a href="/shared">共享文档库</a></nav>
       </div>
     </header>
   );

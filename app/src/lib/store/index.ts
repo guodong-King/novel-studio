@@ -1,10 +1,11 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import { atomicWrite } from "./atomic.ts";
 import { checkedPath, getPaths, hasCode, StoreError, studioPath } from "./paths.mjs";
 import { nextStamp, stampPattern } from "./snapshots.mjs";
 
-async function withMessage<T>(message: string, action: () => Promise<T>): Promise<T> {
+export async function withMessage<T>(message: string, action: () => Promise<T>): Promise<T> {
   try {
     return await action();
   } catch (error) {
@@ -67,45 +68,50 @@ export function readHistory(relPath: string, versionId: string) {
 // 单用户也可能连续点两次保存。按调用顺序完成读旧稿、存历史、换新稿。
 let pending: Promise<void> = Promise.resolve();
 
-// docs 不属于可自由编辑的作品区。导入器只能写这两份系统文档。
-export function writeText(relPath: string, content: string, scope: "studio" | "docs" = "studio") {
-  const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () => {
-    const docs = scope === "docs";
-    if (docs && !["痛点记录.md", "首次导入核对报告.md"].includes(relPath)) {
-      throw new StoreError("只能保存指定的导入文档。");
-    }
-    const { root, data } = getPaths();
-    const target = docs ? await checkedPath(path.join(root, "docs"), relPath) : await studioPath(relPath, true);
-    let original: string | undefined;
-    try {
-      original = await readFile(target, "utf8");
-    } catch (error) {
-      if (!hasCode(error, "ENOENT")) throw error;
-    }
-    if (original === content) return;
-    await mkdir(path.dirname(target), { recursive: true });
-    let savedVersion: string | undefined;
-    if (original !== undefined) {
-      const dir = docs ? await checkedPath(data, path.join("docs-history", relPath)) : await historyDir(relPath);
-      const ext = path.extname(target);
-      await mkdir(dir, { recursive: true });
-      const [latest] = await versions(dir, ext);
-      const stamp = nextStamp(latest ? [latest.slice(0, latest.length - ext.length)] : []);
-      savedVersion = path.join(dir, stamp + ext);
-      await atomicWrite(savedVersion, original);
-    }
-    try {
-      await atomicWrite(target, content);
-    } catch (error) {
-      if (savedVersion) await unlink(savedVersion);
-      throw error;
-    }
-  }));
+export function revision(content: string) {
+  return createHash("sha256").update(content, "utf8").digest("base64url");
+}
+
+export class EditConflict extends StoreError {
+  constructor() { super("这个文件在别处被改过。"); }
+}
+
+// 只供已验证目标和历史目录的存储操作使用。
+export async function saveVersionedFile(target: string, dir: string, content: string, expected?: string) {
+  let original: string | undefined;
+  try {
+    original = await readFile(target, "utf8");
+  } catch (error) {
+    if (!hasCode(error, "ENOENT")) throw error;
+  }
+  if (expected !== undefined && (original === undefined || revision(original) !== expected)) throw new EditConflict();
+  if (original === content) return;
+  await mkdir(path.dirname(target), { recursive: true });
+  let savedVersion: string | undefined;
+  if (original !== undefined) {
+    const ext = path.extname(target);
+    await mkdir(dir, { recursive: true });
+    const [latest] = await versions(dir, ext);
+    const stamp = nextStamp(latest ? [latest.slice(0, latest.length - ext.length)] : []);
+    savedVersion = path.join(dir, stamp + ext);
+    await atomicWrite(savedVersion, original);
+  }
+  try {
+    await atomicWrite(target, content);
+  } catch (error) {
+    if (savedVersion) await unlink(savedVersion);
+    throw error;
+  }
+}
+
+export function writeText(relPath: string, content: string, expected?: string) {
+  const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () =>
+    saveVersionedFile(await studioPath(relPath, true), await historyDir(relPath), content, expected)));
   pending = save.catch(() => {});
   return save;
 }
 
-export async function restoreHistory(relPath: string, versionId: string) {
+export async function restoreHistory(relPath: string, versionId: string, expected?: string) {
   await studioPath(relPath, true);
-  await writeText(relPath, await readHistory(relPath, versionId));
+  await writeText(relPath, await readHistory(relPath, versionId), expected);
 }
