@@ -67,9 +67,15 @@ export function readHistory(relPath: string, versionId: string) {
 // 单用户也可能连续点两次保存。按调用顺序完成读旧稿、存历史、换新稿。
 let pending: Promise<void> = Promise.resolve();
 
-export function writeText(relPath: string, content: string) {
+// docs 不属于可自由编辑的作品区。导入器只能写这两份系统文档。
+export function writeText(relPath: string, content: string, scope: "studio" | "docs" = "studio") {
   const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () => {
-    const target = await studioPath(relPath, true);
+    const docs = scope === "docs";
+    if (docs && !["痛点记录.md", "首次导入核对报告.md"].includes(relPath)) {
+      throw new StoreError("只能保存指定的导入文档。");
+    }
+    const { root, data } = getPaths();
+    const target = docs ? await checkedPath(path.join(root, "docs"), relPath) : await studioPath(relPath, true);
     let original: string | undefined;
     try {
       original = await readFile(target, "utf8");
@@ -80,7 +86,7 @@ export function writeText(relPath: string, content: string) {
     await mkdir(path.dirname(target), { recursive: true });
     let savedVersion: string | undefined;
     if (original !== undefined) {
-      const dir = await historyDir(relPath);
+      const dir = docs ? await checkedPath(data, path.join("docs-history", relPath)) : await historyDir(relPath);
       const ext = path.extname(target);
       await mkdir(dir, { recursive: true });
       const [latest] = await versions(dir, ext);
