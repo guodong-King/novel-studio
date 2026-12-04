@@ -1,0 +1,53 @@
+import { randomUUID } from "node:crypto";
+import { claude } from "./claude.ts";
+import { messagesApi } from "./api.ts";
+import { emptyMeta, ModelError, usage, type Channel, type ChannelId } from "./types.ts";
+import { StoreError } from "../store/paths.mjs";
+import { payload, type Block } from "../context/payload.ts";
+import { saveLog, type CallLog } from "./logs.ts";
+
+export const channels: Record<ChannelId, Channel> = {
+  claude, api: messagesApi(), gemini: {
+    async status() { return { installed: false, label: "未安装（目前不需要）" }; },
+    async call() { throw new ModelError("Gemini 通道未启用，请选择 Claude 订阅通道。"); },
+  },
+};
+const runtime = globalThis as typeof globalThis & { novelJob?: { id: string; controller: AbortController } };
+export async function exclusive<T>(id: string, work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal) {
+  if (runtime.novelJob) throw new StoreError("已有一个生成任务在进行，请等它完成");
+  const controller = new AbortController();
+  runtime.novelJob = { id, controller };
+  try { return await work(signal ? AbortSignal.any([controller.signal, signal]) : controller.signal); }
+  finally { delete runtime.novelJob; }
+}
+export function cancelJob(id: string) {
+  if (runtime.novelJob?.id === id) runtime.novelJob.controller.abort();
+}
+interface Job {
+  book: string; purpose: string; channel: ChannelId; model: string; timeoutMs: number; blocks: Block[];
+}
+export async function loggedCall(job: Job, signal?: AbortSignal, adapter = channels[job.channel]) {
+  const { system, input, parts } = payload(job.blocks);
+  if (!system || !input) throw new StoreError("请保留系统指令和至少一块发送资料。");
+  const { book, purpose, channel, model } = job;
+  const call = { system, input, parts, model, purpose, timeoutMs: job.timeoutMs, signal };
+  const start = Date.now();
+  const log: CallLog = { time: new Date(start).toISOString(), book, purpose, channel, model, system, input,
+    blocks: job.blocks.map(({ text: _text, ...detail }) => detail), meta: emptyMeta(), text: "",
+    usage: usage(call, ""), durationMs: 0, error: null };
+  try {
+    const result = await adapter.call(call);
+    Object.assign(log, result);
+  } catch (err) {
+    if (err instanceof ModelError) log.meta = err.meta;
+    log.error = err instanceof StoreError ? err.message : "调用没有完成。" + (err instanceof Error ? err.message : "");
+  }
+  log.durationMs = Date.now() - start;
+  const key = await saveLog(log);
+  if (log.error) throw new StoreError(log.error);
+  return { key, text: log.text, usage: log.usage, durationMs: log.durationMs };
+}
+export function runJob(job: Job, signal?: AbortSignal, id: string = randomUUID()) {
+  return exclusive(id, s => loggedCall(job, s), signal);
+}
+

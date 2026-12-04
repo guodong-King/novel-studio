@@ -1,6 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
 import { atomicWrite } from "./atomic.ts";
 import { checkedPath, getPaths, hasCode, StoreError, studioPath } from "./paths.mjs";
 import { nextStamp, stampPattern } from "./snapshots.mjs";
@@ -114,4 +114,42 @@ export function writeText(relPath: string, content: string, expected?: string) {
 export async function restoreHistory(relPath: string, versionId: string, expected?: string) {
   await studioPath(relPath, true);
   await writeText(relPath, await readHistory(relPath, versionId), expected);
+}
+
+export function archiveVersion(relPath: string, content: string) {
+  const save = pending.then(async () => {
+    const ext = path.extname(await studioPath(relPath, true));
+    const dir = await historyDir(relPath);
+    await mkdir(dir, { recursive: true });
+    const stamps = (await versions(dir, ext)).map(v => v.slice(0, -ext.length));
+    await atomicWrite(path.join(dir, nextStamp(stamps) + ext), content);
+  });
+  pending = save.catch(() => {});
+  return save;
+}
+
+// 章表和新场景一起采用。文件名被占用或章表保存失败时不留下半章。
+export function createScenesWithIndex(files: {file:string; content:string}[], index: string, content: string) {
+  const save = pending.then(() => withMessage("未能采用这章节拍，未改动原章表。", async () => {
+    const created: string[] = [];
+    try {
+      for (const file of files) {
+        const target = await studioPath(file.file, true);
+        await mkdir(path.dirname(target), {recursive:true});
+        await atomicWrite(target, file.content, async (temp, dest) => {
+          // link 是不覆盖目标的原子发布；并发创建同名文件也不会丢稿。
+          await link(temp, dest);
+          created.push(String(dest));
+          await unlink(temp);
+        });
+      }
+      await saveVersionedFile(await studioPath(index, true), await historyDir(index), content);
+    } catch (e) {
+      for (const file of created) await unlink(file);
+      if (hasCode(e,"EEXIST")) throw new StoreError("同名场景文件已存在，未覆盖任何文件。");
+      throw e;
+    }
+  }));
+  pending = save.catch(() => {});
+  return save;
 }

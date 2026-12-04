@@ -22,7 +22,7 @@ let root;
 const disk = rel => path.join(root, "studio", rel);
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "文档库-"));
-  await cp(source, disk(""), { recursive: true });
+  for (const dir of ["_shared", "books/wugang"]) await cp(path.join(source, dir), disk(dir), { recursive: true });
   process.env.NOVEL_STUDIO_ROOT = root;
 });
 afterEach(async () => {
@@ -156,12 +156,16 @@ test("ZIP 完整解压，保留中文文件名、UTF-8 文件头标志与空目�
   await writeText("books/test-book/正文/.novel-studio-1.tmp", "临时");
   await writeText(".env.local", "不导出");
   await writeText("data/日志.txt", "不导出");
-  for (const [id, prefix, count] of [["test-book", "test-book/", 10], [null, "studio/", 47]]) {
+  for (const [id, prefix] of [["test-book", "test-book/"], [null, "studio/"]]) {
     const bytes = Buffer.from(await exportZip(id));
     const files = unzipSync(bytes);
     const names = Object.keys(files);
     assert.ok(names.every(n => n.startsWith(prefix) && !n.includes("data/") && !n.includes(".env") && !n.endsWith(".tmp")));
-    assert.equal(names.filter(n => !n.endsWith("/")).length, count);
+    const base = disk(id ? "books/" + id : "");
+    const entries = await readdir(base, { recursive: true, withFileTypes: true });
+    const expected = entries.filter(e => e.isFile()).map(e => path.relative(base, path.join(e.parentPath, e.name)).split(path.sep).join("/"))
+      .filter(p => !p.startsWith("data/") && p !== ".env.local" && !p.endsWith(".tmp")).map(p => prefix + p);
+    assert.deepEqual(names.filter(n => !n.endsWith("/")).sort(), expected.sort());
     const book = id ? prefix : "studio/books/test-book/";
     assert.ok(files[book + "归档/"]);
     const doc = "设定/设定工坊稿.md";
