@@ -8,10 +8,12 @@ import type { BeatDraft } from "../lib/desk/format";
 import { countBodyWords } from "../lib/word-count";
 import type { Purpose } from "../lib/context/payload";
 import { splitCandidate } from "../lib/desk/sections";
+import { channelNames, type ChannelId } from "../lib/model/channel-info";
 
 type Scene = Awaited<ReturnType<typeof getScene>>;
 type Index = Awaited<ReturnType<typeof deskIndex>>;
-export function WritingDesk({book,title,chapters,chapter,initial}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null}) {
+export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId}) {
+  const [channel,setChannel]=useState("");
   const [scene,setScene]=useState(initial), [beat,setBeat]=useState(initial?.beat ?? "");
   const [target,setTarget]=useState(chapter), [extra,setExtra]=useState("");
   const [view,setView]=useState<Preview|null>(null), [purpose,setPurpose]=useState<Purpose>("起草节拍"),[recent,setRecent]=useState(3);
@@ -22,7 +24,7 @@ export function WritingDesk({book,title,chapters,chapter,initial}:{book:string;t
   const refreshScene=async()=>{if(scene){const s:Scene=await act({action:"scene",sceneId:scene.id});setScene(s);setBeat(s.beat);}};
   const go=(ch:number,id?:string)=>router.push(desk+"?chapter="+ch+(id?"&scene="+encodeURIComponent(id):""));
   const preview=(why:Purpose,n=3)=>void job.work(async()=>{
-    setView(await act({action:"preview",purpose:why,chapter:why==="起草节拍"?target:chapter,
+    setView(await act({action:"preview",channel,purpose:why,chapter:why==="起草节拍"?target:chapter,
       sceneId:why==="生成正文"?scene?.id:undefined,extra:why==="起草节拍"?extra:"",recent:n}));
     setRecent(n);setPurpose(why);
   });
@@ -44,6 +46,9 @@ export function WritingDesk({book,title,chapters,chapter,initial}:{book:string;t
     <nav className="desk-nav"><a href={"/books/"+book}>← 作品页</a><a href={"/books/"+book+"/logs"}>调用日志</a></nav>
     <div className="shelf-heading"><div><h1>《{title}》写作台</h1><p>当前场景　{scene?scene.id+"　"+scene.title:"第 "+chapter+" 章 · 尚未选择场景"}</p></div>
       {scene && <span className="status">{scene.status}</span>}</div>
+    {!view && <label>本次写作通道<select value={channel} disabled={job.busy} onChange={e=>setChannel(e.target.value)}>
+      <option value="">沿用默认（{channelNames[preferred]}）</option><option value="claude">Claude 订阅</option><option value="codex">Codex 订阅</option>
+    </select></label>}
     {job.progress}{job.message && <p className="hint" role="status">{job.message}</p>}
     {view ? <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2)}/> :
     <div className="desk-grid"><section className="panel stack"><h2>节拍</h2>
@@ -70,9 +75,9 @@ export function WritingDesk({book,title,chapters,chapter,initial}:{book:string;t
         <div><button className="primary" disabled={job.busy || !canWrite} onClick={()=>preview("生成正文")}>{scene.drafts.length?"再生成一版":"生成"}</button>
           {!canWrite && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>
         {scene.drafts.length>0 && <><h3>候选版本</h3><label>查看版本<select value={picked} onChange={e=>{setPicked(e.target.value);if(e.target.value===other)setOther("");}}>
-          {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>
+          {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {v.origin ? channelNames[v.origin.channel]+" · "+v.origin.model : "旧版 · 来源未记录"} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>
           {scene.drafts.length>1 && <label>并排对比<select value={other} onChange={e=>setOther(e.target.value)}><option value="">不对比</option>
-            {scene.drafts.map((v,i)=>v.name!==picked && <option key={v.name} value={v.name}>版本 {scene.drafts.length-i}</option>)}</select></label>}
+            {scene.drafts.map((v,i)=>v.name!==picked && <option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {v.origin ? channelNames[v.origin.channel]+" · "+v.origin.model : "来源未记录"}</option>)}</select></label>}
           {candidate && <><p className="muted">所选候选 · 正文 {countBodyWords(candidate.body)} 字</p>
             {candidate.warning && <p className="notice">{candidate.warning}</p>}
             <div className={comparison?"compare":"stack"}><article className="prose-text">{candidate.body}</article>

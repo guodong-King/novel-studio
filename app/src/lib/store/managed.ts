@@ -22,13 +22,14 @@ export async function writeData(file: string, content: string) {
 export async function removeData(file: string) { await unlink(await managed(file)); }
 
 // 系统提示留在父目录。传给模型进程的 cwd 自始就是新建的空目录。
-export async function withModelDirectory<T>(system: string, run: (cwd: string, prompt: string) => Promise<T>) {
+export async function withModelDirectory<T>(system: string, run: (cwd: string, prompt: string) => Promise<T>, modelCatalog?: string) {
   const root = await mkdtemp(path.join(tmpdir(), "novel-call-"));
   try {
     const cwd = path.join(root, "work");
     const prompt = path.join(root, "system.txt");
     await mkdir(cwd);
     await atomicWrite(prompt, system);
+    if (modelCatalog !== undefined) await atomicWrite(path.join(root, "models.json"), modelCatalog);
     return await run(cwd, prompt);
   } finally { await rm(root, { recursive: true }); }
 }

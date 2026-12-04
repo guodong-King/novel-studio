@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
-import { mkdtemp, cp, readFile, rm, writeFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -25,18 +25,14 @@ import { storyBody } from "../src/lib/word-count.ts";
 const originalRoot=process.env.NOVEL_STUDIO_ROOT;
 const req={purpose:"生成正文",chapter:5,sceneId:"5-1"};
 const job={book:"test-book",channel:"claude",model:"haiku",purpose:"测试调用",timeoutMs:60000};
-const source=new URL("../../studio/",import.meta.url);
+import { initialStudio } from "./fixtures/initial-studio.mjs";
 const beats=await readFile(new URL("./fixtures/beats.md",import.meta.url),"utf8");
 const candidate=await readFile(new URL("./fixtures/candidate.md",import.meta.url),"utf8");
 let root;
 before(async()=>{
   root=await mkdtemp(path.join(tmpdir(),"写作台样本-"));process.env.NOVEL_STUDIO_ROOT=root;
   await initializeStore();
-  for (const dir of ["_shared","books/wugang"]) {
-    await cp(path.join(fileURLToPath(source),dir),path.join(root,"studio",dir),{
-      recursive:true,filter:f=>path.basename(f)!=="模型设置.yaml",
-    });
-  }
+  await initialStudio(root);
   await createBook({id:"test-book",title:"晴川",genre:"",premise:""});
 });
 after(async()=>{

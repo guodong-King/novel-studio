@@ -12,6 +12,10 @@ export function block(number: number, name: string, sources: string[], content: 
   return { number, name, sources, text, chars: chars(text), tokens: estimate(text), selected: true, missing };
 }
 
+export function connectionBlocks() {
+  return [block(1,"连接测试",[],"只按要求回答。"),block(10,"测试要求",[],"请只回复：连接正常")];
+}
+
 // 预览、CLI 标准输入和 API 内容块共用这一份序列化。换行归到后一块。
 export function payload(blocks: Block[]) {
   const system = blocks.find(b => b.selected && b.number === 1)?.text ?? "";

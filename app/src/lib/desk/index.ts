@@ -5,6 +5,14 @@ import { archiveVersion, createScenesWithIndex, listDir, readText, writeText } f
 import { dataNames, readData, removeData, writeData } from "../store/managed.ts";
 import { StoreError } from "../store/paths.mjs";
 import { nextStamp, stampPattern } from "../store/snapshots.mjs";
+import type { ChannelId } from "../model/types.ts";
+import { hasCode } from "../store/paths.mjs";
+
+type DraftOrigin = {channel:ChannelId;model:string};
+async function draftOrigin(file:string):Promise<DraftOrigin|null> {
+  try { return JSON.parse(await readData(file+".json")); }
+  catch (e) { if (hasCode(e,"ENOENT")) return null; throw e; }
+}
 import { beatInfo, emptyScene, positive, sceneContent, sceneNumber, sceneParts, splitCandidate, type BeatDraft } from "./format.ts";
 
 export async function deskIndex(book: string) {
@@ -36,7 +44,10 @@ async function draftNames(folder: string) {
 export async function getScene(book: string, id: string) {
   const scene = await findScene(book,id);
   const folder = draftsDir(book,id);
-  const drafts = await Promise.all((await draftNames(folder)).map(async name => ({ name, text: await readData(folder + "/" + name) })));
+  const drafts = await Promise.all((await draftNames(folder)).map(async name => {
+    const file=folder+"/"+name;
+    return {name,text:await readData(file),origin:await draftOrigin(file)};
+  }));
   return { id, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
     body: scene.body, notes: scene.notes, drafts };
 }
@@ -101,11 +112,14 @@ export function saveBeat(book: string, id: string, beat: string, confirm: boolea
     await writeText(scene.file, "---\n" + scene.doc.toString() + "---\n" + scene.rest);
   });
 }
-export function addDraft(book: string, id: string, text: string) {
+export function addDraft(book: string, id: string, text: string, origin?:DraftOrigin) {
   return edit(async () => {
     const folder = draftsDir(book,id);
     const name = nextStamp((await draftNames(folder)).map(n => n.slice(0,-3))) + ".md";
-    await writeData(folder + "/" + name, text);
+    const file=folder+"/"+name;
+    if(origin) await writeData(file+".json",JSON.stringify(origin));
+    try { await writeData(file,text); }
+    catch(e) { if(origin) await removeData(file+".json"); throw e; }
     return name;
   });
 }
@@ -124,7 +138,11 @@ export function chooseDraft(book: string, id: string, name: string) {
     const selected = versions.find(v => v.name === name)!;
     for (const v of versions) if (v !== selected) await archiveVersion(scene.file, v.content);
     await writeText(scene.file, selected.content);
-    for (const n of names) await removeData(folder + "/" + n);
+    for (const n of names) {
+      const file=folder+"/"+n;
+      await removeData(file);
+      try { await removeData(file+".json"); } catch(e) { if(!hasCode(e,"ENOENT")) throw e; }
+    }
     return selected.warning;
   });
 }

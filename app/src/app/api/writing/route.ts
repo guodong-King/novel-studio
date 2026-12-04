@@ -2,11 +2,17 @@ import { jsonBody, inputText, apiError } from "../../../lib/http";
 import { StoreError } from "../../../lib/store/paths.mjs";
 import { bookRoot } from "../../../lib/store/library";
 import { readSettings, saveSettings, resolveModel, type Settings } from "../../../lib/model/settings";
-import { block } from "../../../lib/context/payload";
+import { connectionBlocks } from "../../../lib/context/payload";
 import { cancelJob, runJob } from "../../../lib/model";
 import { getScene, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
 import { prepare, sendPreview } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
+
+function subscriptionChoice(value:unknown) {
+  if(value===undefined || value==="") return undefined;
+  if(value==="claude" || value==="codex") return value;
+  throw new StoreError("请选择有效的订阅通道。");
+}
 
 async function action(req: Request) {
   const b = await jsonBody(req);
@@ -19,9 +25,9 @@ async function action(req: Request) {
     case "cancel": cancelJob(jobId()); return {};
     case "saveSettings": await saveSettings(b.settings as Settings); return {};
     case "test": {
-      const model = resolveModel(await readSettings(),"测试调用");
+      const model = resolveModel(await readSettings(),"测试调用",{},subscriptionChoice(b.channel));
       return runJob({ ...model, book: "_shared", purpose: "测试调用",
-        blocks: [block(1,"连接测试",[],"只按要求回答。"), block(10,"测试要求",[],"请只回复：连接正常")] },req.signal,jobId());
+        blocks: connectionBlocks() },req.signal,jobId());
     }
   }
   const book = inputText(b.book);
@@ -31,7 +37,7 @@ async function action(req: Request) {
     case "preview": {
       if (b.purpose !== "生成正文" && b.purpose !== "起草节拍") throw new StoreError("请先选择写作任务。");
       return prepare(book,{ purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,
-        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3 } });
+        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3 } },subscriptionChoice(b.channel));
     }
     case "send": {
       if (!Array.isArray(b.selected) || !b.selected.every(n => Number.isInteger(n))) throw new StoreError("请选择要发送的资料。");

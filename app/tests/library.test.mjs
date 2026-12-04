@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { beforeEach, afterEach, test } from "node:test";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { unzipSync } from "fflate";
 import { scanBookshelf } from "../src/lib/bookshelf.ts";
@@ -14,7 +13,7 @@ import { attachment, downloadName, exportZip } from "../src/lib/store/export.ts"
 import { EditConflict, listHistory, readHistory, readText, restoreHistory, writeText } from "../src/lib/store/index.ts";
 import { bookRoot, documentPath, fileTree, openDocument, saveDocument } from "../src/lib/store/library.ts";
 
-const source = fileURLToPath(new URL("../../studio/", import.meta.url));
+import { initialStudio } from "./fixtures/initial-studio.mjs";
 const prior = process.env.NOVEL_STUDIO_ROOT;
 const input = { id: "test-book", title: ' "灯": #港 {类型} ', genre: "古典 / 近代",
   premise: '第一行：# "问"\n第二行: {书名} \\ & $&' };
@@ -22,7 +21,7 @@ let root;
 const disk = rel => path.join(root, "studio", rel);
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "文档库-"));
-  for (const dir of ["_shared", "books/wugang"]) await cp(path.join(source, dir), disk(dir), { recursive: true });
+  await initialStudio(root);
   process.env.NOVEL_STUDIO_ROOT = root;
 });
 afterEach(async () => {

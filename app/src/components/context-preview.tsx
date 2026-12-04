@@ -1,13 +1,15 @@
 "use client";
 import { useState } from "react";
 import { payload, type Block } from "../lib/context/payload";
-export interface Preview { id:string;blocks:Block[];model:string;window:number;channel:"claude"|"gemini"|"api" }
+import { channelNames, effortNames, type ChannelId, type Effort } from "../lib/model/channel-info";
+export interface Preview { id:string;blocks:Block[];model:string;window:number;channel:ChannelId;effort?:Effort;notice?:string }
 export function ContextPreview({view,busy,recent,send,close,shorten}:{view:Preview;busy:boolean;recent:number;
   send:(selected:number[])=>void;close:()=>void;shorten:()=>void}) {
   const [excluded,setExcluded]=useState<number[]>([]);
   const blocks=view.blocks.map(b=>({...b,selected:!excluded.includes(b.number)}));
   const wire=payload(blocks);
-  return <section className="panel stack"><div><h2>发送前预览</h2><p>{view.channel==="api"?"API":view.channel==="claude"?"Claude 订阅":"Gemini 订阅"} · {view.model}</p></div>
+  return <section className="panel stack"><div><h2>发送前预览</h2><p>{channelNames[view.channel]} · {view.model}{view.effort && " · 思考深度："+effortNames[view.effort]}</p></div>
+    {view.notice && <p className="notice">{view.notice}</p>}
     {blocks.map(b=><div key={b.number} className="preview-block"><label className="check-row"><input type="checkbox" checked={b.selected} disabled={busy}
       onChange={()=>setExcluded(b.selected?[...excluded,b.number]:excluded.filter(n=>n!==b.number))}/>
       第 {b.number} 块　{b.name} · {b.chars.toLocaleString()} 字 · 约 {b.tokens.toLocaleString()} token</label>
@@ -19,7 +21,7 @@ export function ContextPreview({view,busy,recent,send,close,shorten}:{view:Previ
     <p><strong>本次约发送 {wire.chars.toLocaleString()} 字（约 {wire.tokens.toLocaleString()} token）</strong></p>
     {wire.tokens > view.window*0.7 && <div className="hint">已超过所选型号容量的 70%。{recent!==2 && <button disabled={busy} onClick={shorten}>第 8 项缩为最近 2 章</button>}</div>}
     {(!wire.system || !wire.input) && <p className="notice">发送需要系统指令和至少一块资料。</p>}
-    <div className="actions"><button disabled={busy || !wire.system || !wire.input} className="primary" onClick={()=>send(blocks.filter(b=>b.selected).map(b=>b.number))}>确认发送</button>
+    <div className="actions"><button disabled={busy || !!view.notice || !wire.system || !wire.input} className="primary" onClick={()=>send(blocks.filter(b=>b.selected).map(b=>b.number))}>确认发送</button>
       <button disabled={busy} onClick={close}>返回写作台</button></div></section>;
 }
 

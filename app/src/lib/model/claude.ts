@@ -1,9 +1,11 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { withModelDirectory } from "../store/managed.ts";
 import { classifyError, emptyMeta, ModelError, usage, type Call, type Channel, type Meta } from "./types.ts";
+
+import { streamCli } from "./cli-process.ts";
 
 const exec = promisify(execFile);
 export function claudeEntry(): string {
@@ -27,63 +29,30 @@ export function subscriptionEnv() {
   for (const k of Object.keys(env)) if (/^(?:CLAUDE|ANTHROPIC)/i.test(k) && k !== "CLAUDE_CONFIG_DIR") delete env[k];
   return { ...env, CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
 }
-function killTree(child: ChildProcess) {
-  if (!child.pid) return;
-  if (process.platform === "win32") {
-    execFile("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }, err => {
-      if (err && child.exitCode === null) child.kill();
-    });
-  } else {
-    try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
-  }
-}
-
 export async function runClaude(call: Call, cwd: string, argv: string[], env: NodeJS.ProcessEnv, exe = claudeEntry()) {
   const meta = emptyMeta();
   meta.cwd = cwd;
   meta.argv = [exe, ...argv];
   const fail = (msg: string) => new ModelError(msg, meta);
-  if (call.signal?.aborted) throw fail("调用已取消。");
-  const child = spawn(exe, argv, { cwd, env, shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: "pipe" });
-  let stopped = "", buffer = "", result: { result?: string; is_error?: boolean; usage?: {input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number} } | null = null;
-  function stop(reason: string) { if (!stopped) { stopped = reason; killTree(child); } }
+  let result: { result?: string; is_error?: boolean; usage?: Record<string,number> } | null = null;
   function event(line: string) {
     let e;
     try { e = JSON.parse(line); } catch { return; }
     if (e.type === "system" && e.subtype === "init") {
       meta.init = { tools: e.tools, mcp_servers: e.mcp_servers, model: e.model, plugins: e.plugins, skills: e.skills };
       if (e.tools?.length !== 0 || e.mcp_servers?.length !== 0 || e.plugins?.some((p: {path:string}) => p.path !== "builtin"))
-        stop("工具、用户插件或外部连接未完全关闭，已停止调用。");
+        throw fail("工具、用户插件或外部连接未完全关闭，已停止调用。");
     }
-    if (e.type === "system" && e.subtype === "api_retry") stop(classifyError(e.error + " " + (e.error_status ?? "") + "；已停止，不会重试。"));
+    if (e.type === "system" && e.subtype === "api_retry") throw fail(classifyError(e.error + " " + (e.error_status ?? "") + "；已停止，不会重试。"));
     if (e.type === "result") result = e;
   }
-  const timer = setTimeout(() => stop("调用超时，已停止。"), call.timeoutMs);
-  const abort = () => stop("调用已取消。");
-  call.signal?.addEventListener("abort", abort, { once: true });
-  try {
-    const code = await new Promise<number | null>((resolve, reject) => {
-      child.on("error", err => reject(fail(classifyError(err.message))));
-      child.stdout.setEncoding("utf8").on("data", (s: string) => {
-        meta.raw += s;
-        const lines = (buffer + s).split("\n");
-        buffer = lines.pop()!;
-        lines.forEach(event);
-      });
-      child.stderr.setEncoding("utf8").on("data", (s: string) => { meta.stderr += s; });
-      child.stdin.on("error", err => { if ((err as NodeJS.ErrnoException).code !== "EPIPE") stop(classifyError(err.message)); });
-      child.on("close", resolve);
-      child.stdin.end(call.input, "utf8");
-    });
-    if (buffer) event(buffer);
-    if (stopped) throw fail(stopped);
-    const last = result as { result?: string; is_error?: boolean; usage?: Record<string,number> } | null;
-    if (code !== 0 || !last?.result || last.is_error || !meta.init)
-      throw fail(classifyError(last?.result || meta.stderr || meta.raw.slice(-800)));
-    const u = last.usage;
-    return { text: last.result, meta, usage: usage(call, last.result, u && (u.input_tokens || 0) +
-      (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), u?.output_tokens) };
-  } finally { clearTimeout(timer); call.signal?.removeEventListener("abort", abort); }
+  const code = await streamCli(call, meta, env, event);
+  const last = result as { result?: string; is_error?: boolean; usage?: Record<string,number> } | null;
+  if (code !== 0 || !last?.result || last.is_error || !meta.init)
+    throw fail(classifyError(last?.result || meta.stderr || meta.raw.slice(-800)));
+  const u = last.usage;
+  return { text: last.result, meta, usage: usage(call, last.result, u && (u.input_tokens || 0) +
+    (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), u?.output_tokens) };
 }
 export const claude: Channel = {
   async status() {
