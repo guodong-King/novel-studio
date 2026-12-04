@@ -12,7 +12,7 @@ export interface Meta {
   codex?: { threadId: string | null; model: string; effort: Effort; toolEvents: number;
     agents: "absent" | "present" | "unknown"; completed: boolean; reportedModel?: string;
     cachedInputTokens?: number; reasoningTokens?: number; writingHome?: string };
-  init: { tools: string[]; mcp_servers: unknown[]; model: string; plugins?: unknown[]; skills?: string[] } | null;
+  init: { tools: string[]; mcp_servers: unknown[]; model: string; plugins?: unknown[]; skills?: string[]; per_turn_effort_active?:boolean } | null;
 }
 export const emptyMeta = (): Meta => ({ argv: [], cwd: null, raw: "", stderr: "", init: null });
 export function usage(call: Call, text: string, inputTokens?: number, outputTokens?: number) {

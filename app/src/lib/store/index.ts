@@ -77,14 +77,15 @@ export class EditConflict extends StoreError {
 }
 
 // 只供已验证目标和历史目录的存储操作使用。
-export async function saveVersionedFile(target: string, dir: string, content: string, expected?: string) {
+export async function saveVersionedFile(target: string, dir: string, content: string, expected?: string | {content:string}) {
   let original: string | undefined;
   try {
     original = await readFile(target, "utf8");
   } catch (error) {
     if (!hasCode(error, "ENOENT")) throw error;
   }
-  if (expected !== undefined && (original === undefined || revision(original) !== expected)) throw new EditConflict();
+  if (typeof expected === "string" && (original === undefined || revision(original) !== expected)) throw new EditConflict();
+  if (typeof expected === "object" && original !== expected.content) throw new EditConflict();
   if (original === content) return;
   await mkdir(path.dirname(target), { recursive: true });
   let savedVersion: string | undefined;
@@ -104,7 +105,7 @@ export async function saveVersionedFile(target: string, dir: string, content: st
   }
 }
 
-export function writeText(relPath: string, content: string, expected?: string) {
+export function writeText(relPath: string, content: string, expected?: string | {content:string}) {
   const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () =>
     saveVersionedFile(await studioPath(relPath, true), await historyDir(relPath), content, expected)));
   pending = save.catch(() => {});

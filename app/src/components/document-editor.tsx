@@ -51,7 +51,7 @@ export function DocumentEditor({ book, file, initial }: { book: string | null; f
     setBusy(true); setMessage("");
     try {
       const result = await requestJson(url, { action: "save", content: draft, revision: saved.revision, overwrite });
-      sync({ revision: result.revision, content: draft }, "已保存。");
+      sync({ revision: result.revision, content: result.content ?? draft }, result.notice || "已保存。");
     } catch (error) {
       if (error instanceof RequestError && error.status === 409) setConflict(true);
       else setMessage((error as Error).message);

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Settings } from "../lib/model/settings";
 import { writing, useModelTask } from "./model-task";
-import { channelNames, effortNames, type Effort } from "../lib/model/channel-info";
+import { channelNames, effortNames, effortOptions, codexTestModel, type EffortSettings, type Effort } from "../lib/model/channel-info";
 
 export function ModelSettings({initial}:{initial:Settings}) {
   const [s,set] = useState(initial);
@@ -34,12 +34,17 @@ export function ModelSettings({initial}:{initial:Settings}) {
         <small>使用项目外的独立文件夹。改到新目录后，需要在其中单独登录。</small></label>
       <div className="settings-row"><label>写作型号（可自填）<input required list="codex-models" value={s.Codex型号} onChange={e=>change("Codex型号",e.target.value)}/></label>
         <datalist id="codex-models">{["gpt-6.2-astra","gpt-6.2-sol","gpt-6-luna"].map(n=><option key={n} value={n}/>)}</datalist>
-        <label>思考深度<select value={s.Codex推理档位} onChange={e=>change("Codex推理档位",e.target.value as Effort)}>
-          {Object.entries(effortNames).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>
+      </div>
       <div className="settings-row"><label>Codex 写作等候上限（秒）<input type="number" min="1" max="86400" required value={s.Codex超时秒}
         onChange={e=>change("Codex超时秒",Number(e.target.value))}/></label><label>该型号可容纳的资料量（估算 token）
         <input type="number" min="1" required value={s.上下文窗口[s.Codex型号]??200000}
           onChange={e=>change("上下文窗口",{...s.上下文窗口,[s.Codex型号]:Number(e.target.value)})}/></label></div>
+      <h3>按用途选择思考深度</h3>
+      {(Object.keys(s.思考深度.claude) as (keyof EffortSettings)[]).map(key=><div className="settings-row" key={key}>
+        {(["claude","codex"] as const).map(ch=><label key={ch}>{channelNames[ch]} · {key}<select value={s.思考深度[ch][key]}
+          onChange={e=>change("思考深度",{...s.思考深度,[ch]:{...s.思考深度[ch],[key]:e.target.value as Effort}})}>
+          {effortOptions(ch,ch==="codex"?(key==="测试"?codexTestModel:s.Codex型号):s.正文模型).map(v=><option key={v} value={v}>{effortNames[v]}</option>)}
+        </select></label>)}</div>)}
       <div className="actions"><button className="primary" disabled={job.busy}>保存设置</button>
         <button type="button" disabled={job.busy} onClick={()=>void job.work(()=>testChannel())}>测试调用（已保存的通道）</button>
         <button type="button" disabled={job.busy} onClick={()=>void job.work(()=>testChannel("codex"))}>测试 Codex 订阅</button></div>

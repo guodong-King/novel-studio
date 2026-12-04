@@ -7,6 +7,8 @@ import { classifyError, emptyMeta, ModelError, usage, type Call, type Channel, t
 
 import { streamCli } from "./cli-process.ts";
 
+import {effortOptions,type Effort} from "./channel-info.ts";
+
 const exec = promisify(execFile);
 export function claudeEntry(): string {
   if (process.platform !== "win32") return "claude";
@@ -18,10 +20,11 @@ export function claudeEntry(): string {
   }
   throw new ModelError("未安装 Claude Code，找不到可执行程序。");
 }
-export function claudeArgs(prompt: string, model: string) {
+export function claudeArgs(prompt: string, model: string, effort:Effort="high") {
+  if(!effortOptions("claude",model).includes(effort))throw new ModelError("Claude 不支持所选思考深度。");
   return ["-p", "--system-prompt-file", prompt, "--tools", "", "--strict-mcp-config", "--safe-mode",
     "--setting-sources", "", "--disable-slash-commands", "--settings", '{"disableAllHooks":true}',
-    "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--model", model];
+    "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--model", model,"--effort",effort];
 }
 export function subscriptionEnv() {
   // 不继承宿主会话、外部供应商、模型重定向和 API 凭据。OAuth 仍由 CLI 自己管理。
@@ -39,7 +42,7 @@ export async function runClaude(call: Call, cwd: string, argv: string[], env: No
     let e;
     try { e = JSON.parse(line); } catch { return; }
     if (e.type === "system" && e.subtype === "init") {
-      meta.init = { tools: e.tools, mcp_servers: e.mcp_servers, model: e.model, plugins: e.plugins, skills: e.skills };
+      meta.init = { tools: e.tools, mcp_servers: e.mcp_servers, model: e.model, plugins: e.plugins, skills: e.skills, per_turn_effort_active:e.per_turn_effort_active };
       if (e.tools?.length !== 0 || e.mcp_servers?.length !== 0 || e.plugins?.some((p: {path:string}) => p.path !== "builtin"))
         throw fail("工具、用户插件或外部连接未完全关闭，已停止调用。");
     }
@@ -66,6 +69,6 @@ export const claude: Channel = {
       return { installed: true, version, loggedIn, label: loggedIn ? "已登录" + (auth.subscriptionType ? " · " + auth.subscriptionType + " 订阅" : "") : "未登录订阅账号" };
     } catch { return { installed: true, version, loggedIn: false, label: "未登录或无法确认订阅状态" }; }
   },
-  call: call => withModelDirectory(call.system, (cwd, prompt) => runClaude(call, cwd, claudeArgs(prompt, call.model), subscriptionEnv())),
+  call: call => withModelDirectory(call.system, (cwd, prompt) => runClaude(call, cwd, claudeArgs(prompt, call.model, call.effort), subscriptionEnv())),
 };
 

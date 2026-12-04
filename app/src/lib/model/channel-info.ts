@@ -1,7 +1,29 @@
 export const channelNames = { claude:"Claude 订阅", codex:"Codex 订阅", api:"API", gemini:"Gemini 订阅" } as const;
 export type ChannelId = keyof typeof channelNames;
-export const effortNames = { low:"轻快", medium:"适中", high:"深入", xhigh:"更深入" } as const;
+export const effortNames = {low:"低（low）",medium:"中（medium）",high:"高（high）",xhigh:"很高（xhigh）",max:"最高（max）",ultra:"超高（ultra）"} as const;
 export type Effort = keyof typeof effortNames;
 export const codexWritingModel = "gpt-6.2-astra";
 export const codexTestModel = "gpt-6-luna";
+export const purposeDefaults = {正文:"high",节拍:"high",局部修改:"high",反馈结果:"medium",抽取:"medium",测试:"low"} as const;
+export type EffortSettings = Record<keyof typeof purposeDefaults,Effort>;
+export function effortPurpose(purpose:string):keyof EffortSettings {
+  if(purpose==="生成正文")return "正文";
+  if(purpose==="起草节拍")return "节拍";
+  if(purpose==="局部修改" || purpose==="反馈结果")return purpose;
+  if(purpose==="抽取" || purpose==="记忆抽取")return "抽取";
+  return "测试";
+}
+const common:Effort[]=["low","medium","high","xhigh"];
+export function bundledCodexEfforts(model:string):Effort[]|undefined {
+  // 0.174.0 的 bundled 模型目录；枚举能解析的值不等同于型号接受的值。
+  if(["gpt-6.2-astra","gpt-6.2-sol","gpt-6-astra","gpt-6.1-sol","gpt-6.1-terra","gpt-6-sol",
+    "gpt-5.6-sol","gpt-5.6-terra","gpt-daybreak-blue-latest","gpt-daybreak-red-latest"].includes(model))return [...common,"max","ultra"];
+  if(["gpt-6-luna","gpt-5.6-luna","codex-auto-review"].includes(model))return [...common,"max"];
+  if(model==="gpt-5.5")return common;
+}
+export function effortOptions(channel:ChannelId,model:string):Effort[] {
+  if(channel==="claude")return [...common,"max"];
+  if(channel==="codex")return bundledCodexEfforts(model) ?? common;
+  return [];
+}
 

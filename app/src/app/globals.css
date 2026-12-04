@@ -6,6 +6,18 @@
   --rule: #d8dcd1;
   --serif: "STIX Two Text", "Songti SC", "Noto Serif CJK SC", SimSun, serif;
 }
+.desk-grid[hidden] { display:none; }
+.model-choices { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+.review-box,.review-item { padding:12px; border:1px solid var(--rule); border-radius:5px; }
+.review-diff ins { background:#d7efdc; color:#174628; text-decoration:none; }
+.review-diff del { background:#f9dedd; color:#7a2925; }
+.result-editor { width:100%; border-collapse:collapse; }
+.result-editor td,.result-editor th { padding:4px; vertical-align:top; }
+.result-editor td:first-child { width:4em; }
+.result-editor td:last-child { width:5em; }
+.hint blockquote { margin:0; max-height:12em; overflow:auto; }
+.selection-note { position:fixed; z-index:5; inset:auto 1rem 1rem auto; width:min(30rem,calc(100vw - 2rem));
+  max-height:75vh; overflow:auto; padding:1rem; background:#fffef9; border:1px solid var(--rule); box-shadow:0 6px 28px #213a352e; }
 .stack, .settings-form { display: grid; gap: 16px; align-content: start; }
 .stack > *, .desk-grid > *, .compare > *, .settings-row > * { min-width: 0; }
 .desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, .85fr); gap: 14px; align-items: start; }

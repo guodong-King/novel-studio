@@ -2,17 +2,18 @@ import { dataNames, readData, writeData } from "../store/managed.ts";
 import { bookRoot } from "../store/library.ts";
 import { getPaths, StoreError } from "../store/paths.mjs";
 import type { Block } from "../context/payload.ts";
-import type { ChannelId, Meta, ModelResult } from "./types.ts";
+import type { ChannelId, Effort, Meta, ModelResult } from "./types.ts";
 
 export interface CallLog {
+  effort?:Effort;
   time: string; book: string; purpose: string; channel: ChannelId; model: string; durationMs: number;
   blocks: Omit<Block,"text">[]; system: string; input: string; meta: Meta; text: string;
   usage: ModelResult["usage"]; error: string | null;
 }
 export function logScope(book: string) { if (book !== "_shared") bookRoot(book); return book; }
 function summary(log: CallLog, key: string) {
-  const { time, book, purpose, channel, model, durationMs, usage, error } = log;
-  return { key, time, book, purpose, channel, model, durationMs, usage, error };
+  const { time, book, purpose, channel, model, effort, durationMs, usage, error } = log;
+  return { key, time, book, purpose, channel, model, effort, durationMs, usage, error };
 }
 export type LogRow = ReturnType<typeof summary>;
 const summaries = new Map<string, LogRow>();

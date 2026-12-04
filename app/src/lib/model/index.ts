@@ -6,6 +6,7 @@ import { emptyMeta, ModelError, usage, type Channel, type ChannelId, type Effort
 import { StoreError } from "../store/paths.mjs";
 import { payload, type Block } from "../context/payload.ts";
 import { saveLog, type CallLog } from "./logs.ts";
+import { effortPurpose, purposeDefaults } from "./channel-info.ts";
 
 export const channels: Record<ChannelId, Channel> = {
   claude, codex, api: messagesApi(), gemini: {
@@ -31,11 +32,12 @@ export async function loggedCall(job: Job, signal?: AbortSignal, adapter = chann
   const { system, input, parts } = payload(job.blocks);
   if (!system || !input) throw new StoreError("请保留系统指令和至少一块发送资料。");
   const { book, purpose, channel, model } = job;
-  const call = { system, input, parts, model, purpose, effort:job.effort, timeoutMs: job.timeoutMs, signal };
+  const effort=job.effort ?? (channel==="claude"||channel==="codex"?purposeDefaults[effortPurpose(purpose)]:undefined);
+  const call = { system, input, parts, model, purpose, effort, timeoutMs: job.timeoutMs, signal };
   const start = Date.now();
   const log: CallLog = { time: new Date(start).toISOString(), book, purpose, channel, model, system, input,
     blocks: job.blocks.map(({ text: _text, ...detail }) => detail), meta: emptyMeta(), text: "",
-    usage: usage(call, ""), durationMs: 0, error: null };
+    usage: usage(call, ""), effort, durationMs: 0, error: null };
   try {
     const result = await adapter.call(call);
     Object.assign(log, result);

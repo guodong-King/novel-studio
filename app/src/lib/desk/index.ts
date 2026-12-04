@@ -5,10 +5,11 @@ import { archiveVersion, createScenesWithIndex, listDir, readText, writeText } f
 import { dataNames, readData, removeData, writeData } from "../store/managed.ts";
 import { StoreError } from "../store/paths.mjs";
 import { nextStamp, stampPattern } from "../store/snapshots.mjs";
-import type { ChannelId } from "../model/types.ts";
+import { findSceneFile } from "./scene-file.ts";
+import type { Effort, ChannelId } from "../model/types.ts";
 import { hasCode } from "../store/paths.mjs";
 
-type DraftOrigin = {channel:ChannelId;model:string};
+type DraftOrigin = {channel:ChannelId;model:string;effort?:Effort};
 async function draftOrigin(file:string):Promise<DraftOrigin|null> {
   try { return JSON.parse(await readData(file+".json")); }
   catch (e) { if (hasCode(e,"ENOENT")) return null; throw e; }
@@ -19,21 +20,12 @@ export async function deskIndex(book: string) {
   return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ chapter: c.number, title: c.title,
     scenes: c.scenes.map(s => ({ id: s.number, title: s.title, status: s.status, file: s.file })) })));
 }
-async function findScene(book: string, id: string) {
-  const [ch, no] = sceneNumber(id);
-  const base = bookRoot(book) + "/正文";
-  const prefix = String(ch).padStart(3,"0") + "-" + no + "_";
-  for (const dir of await listDir(base)) {
-    if (!dir.isDirectory() || !/^第\d+卷$/.test(dir.name)) continue;
-    const folder = base + "/" + dir.name;
-    const found = (await listDir(folder)).find(f => f.isFile() && f.name.startsWith(prefix) && f.name.endsWith(".md"));
-    if (found) {
-      const file = folder + "/" + found.name;
-      return { file, ...sceneParts(await readText(file)) };
-    }
-  }
-  throw new StoreError("找不到这个场景，请先采用本章的节拍。");
+export async function findScene(book:string,id:string) {
+  const file=await findSceneFile(book,id);
+  const source=await readText(file);
+  return {file,source,...sceneParts(source)};
 }
+
 function draftsDir(book: string, id: string) {
   bookRoot(book); sceneNumber(id);
   return "drafts/" + book + "/" + id;
@@ -57,7 +49,7 @@ export async function requireConfirmed(book: string, id: string) {
   return scene;
 }
 let pending: Promise<unknown> = Promise.resolve();
-function edit<T>(action: () => Promise<T>) {
+export function edit<T>(action: () => Promise<T>) {
   const next = pending.then(action);
   pending = next.catch(() => {});
   return next;
@@ -107,6 +99,7 @@ export function saveBeat(book: string, id: string, beat: string, confirm: boolea
   return edit(async () => {
     const scene = await findScene(book,id);
     if (!beat.trim()) throw new StoreError("节拍不能为空。");
+    if (scene.doc.get("状态")==="已通过") throw new StoreError("已通过的场景只读；如需修改正文，请点“继续修改”。");
     scene.doc.set("节拍", beat.trimEnd() + "\n");
     scene.doc.set("状态", confirm ? "节拍已确认" : "节拍草案");
     await writeText(scene.file, "---\n" + scene.doc.toString() + "---\n" + scene.rest);

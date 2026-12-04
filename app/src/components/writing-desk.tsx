@@ -8,12 +8,18 @@ import type { BeatDraft } from "../lib/desk/format";
 import { countBodyWords } from "../lib/word-count";
 import type { Purpose } from "../lib/context/payload";
 import { splitCandidate } from "../lib/desk/sections";
-import { channelNames, type ChannelId } from "../lib/model/channel-info";
+import { channelNames, effortNames, effortOptions, type ChannelId } from "../lib/model/channel-info";
+
+import { ChangeList, FeedbackForm, ReportEditor, SelectableBody, type ChangeSet, type Report } from "./scene-review";
+import {parseResult,type SelectionNote} from "../lib/desk/proposals";
 
 type Scene = Awaited<ReturnType<typeof getScene>>;
 type Index = Awaited<ReturnType<typeof deskIndex>>;
-export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId}) {
-  const [channel,setChannel]=useState("");
+export function WritingDesk({book,title,chapters,chapter,initial,preferred,codexModel}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId;codexModel:string}) {
+  const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
+  const [reopen,setReopen]=useState(false),[changes,setChanges]=useState<ChangeSet|null>(null);
+  const [report,setReport]=useState<Report|null>(null),[selection,setSelection]=useState<SelectionNote|undefined>();
+  const available=effortOptions((channel||preferred) as ChannelId,model || codexModel);
   const [scene,setScene]=useState(initial), [beat,setBeat]=useState(initial?.beat ?? "");
   const [target,setTarget]=useState(chapter), [extra,setExtra]=useState("");
   const [view,setView]=useState<Preview|null>(null), [purpose,setPurpose]=useState<Purpose>("起草节拍"),[recent,setRecent]=useState(3);
@@ -23,16 +29,19 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{boo
   const act=(body:object)=>writing({...body,book});
   const refreshScene=async()=>{if(scene){const s:Scene=await act({action:"scene",sceneId:scene.id});setScene(s);setBeat(s.beat);}};
   const go=(ch:number,id?:string)=>router.push(desk+"?chapter="+ch+(id?"&scene="+encodeURIComponent(id):""));
-  const preview=(why:Purpose,n=3)=>void job.work(async()=>{
-    setView(await act({action:"preview",channel,purpose:why,chapter:why==="起草节拍"?target:chapter,
-      sceneId:why==="生成正文"?scene?.id:undefined,extra:why==="起草节拍"?extra:"",recent:n}));
-    setRecent(n);setPurpose(why);
+  const preview=(why:Purpose,n=3,note?:SelectionNote)=>void job.work(async()=>{
+    setView(await act({action:"preview",channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
+      sceneId:why==="起草节拍"?undefined:scene?.id,selection:note,reopen,extra:why==="起草节拍"?extra:"",recent:n}));
+    setSelection(note);setRecent(n);setPurpose(why);
   });
   const canWrite=scene && ["节拍已确认","待审"].includes(scene.status) && beat===scene.beat;
   const current=scene?.drafts.find(v=>v.name===picked);
   const candidate=current && splitCandidate(current.text);
   const comparison=other && scene?.drafts.find(v=>v.name===other);
-  const notes=candidate?.notes ?? scene?.notes;
+  const notes=scene?.notes;
+  const base=scene && {body:scene.body,status:scene.status,feedback:scene.notes["反馈问题"]??"",result:scene.notes["反馈结果"]??""};
+  const editable=!!scene && (scene.status==="待审" || scene.status==="已通过"&&reopen);
+  const origin=(v:Scene["drafts"][number])=>v.origin?channelNames[v.origin.channel]+" · "+v.origin.model+(v.origin.effort?" · "+effortNames[v.origin.effort]:""):"旧版 · 来源未记录";
   const next=Math.max(0,...chapters.map(c=>c.chapter))+1;
   const numbers=[...new Set([...chapters.map(c=>c.chapter),chapter,next])].sort((a,b)=>a-b);
   const here=chapters.find(c=>c.chapter===chapter);
@@ -40,24 +49,31 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{boo
     const result=await job.generate({action:"send",book,id:view!.id,selected});
     setView(null);
     if(purpose==="起草节拍"){setRaw(result.text);setProposal(result.proposal||null);job.setMessage(result.warning||"节拍草案已返回，尚未写入书稿。");}
+    else if(purpose==="局部修改"){setChanges(result.changeSet);job.setMessage("修改提案已返回，尚未写入正文。");}
+    else if(purpose==="反馈结果"){setReport(result.report);job.setMessage("请核对反馈结果，确认后才会标记通过。");}
     else {await refreshScene();setPicked(result.draft);setOther("");job.setMessage("候选版本已保存，当前正文没有改变。");}
   });}
   return <main className="document-page stack">
     <nav className="desk-nav"><a href={"/books/"+book}>← 作品页</a><a href={"/books/"+book+"/logs"}>调用日志</a></nav>
     <div className="shelf-heading"><div><h1>《{title}》写作台</h1><p>当前场景　{scene?scene.id+"　"+scene.title:"第 "+chapter+" 章 · 尚未选择场景"}</p></div>
       {scene && <span className="status">{scene.status}</span>}</div>
-    {!view && <label>本次写作通道<select value={channel} disabled={job.busy} onChange={e=>setChannel(e.target.value)}>
+    {!view && !report && <div className="model-choices"><label>本次写作通道<select value={channel} disabled={job.busy} onChange={e=>{setChannel(e.target.value);setModel("");setEffort("");}}>
       <option value="">沿用默认（{channelNames[preferred]}）</option><option value="claude">Claude 订阅</option><option value="codex">Codex 订阅</option>
-    </select></label>}
+    </select></label><label>本次型号<input value={model} placeholder="按作品与用途设置" onChange={e=>{setModel(e.target.value);setEffort("");}}/></label>
+    <label>本次思考深度<select disabled={!available.length} value={effort} onChange={e=>setEffort(e.target.value)}>
+      <option value="">{available.length?"按作品与用途设置":"通道不提供"}</option>{available.map(e=><option key={e} value={e}>{effortNames[e]}</option>)}</select></label></div>}
     {job.progress}{job.message && <p className="hint" role="status">{job.message}</p>}
-    {view ? <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2)}/> :
-    <div className="desk-grid"><section className="panel stack"><h2>节拍</h2>
+    {view && <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2,selection)}/>}
+    {report && <ReportEditor report={report} busy={job.busy} cancel={()=>setReport(null)} confirm={(rows,replace)=>void job.work(async()=>{
+      await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
+    })}/>}
+    <div className="desk-grid" hidden={!!view||!!report}><section className="panel stack"><h2>节拍</h2>
       <label>章节<select disabled={job.busy} value={chapter} onChange={e=>go(Number(e.target.value))}>
         {numbers.map(n=><option key={n} value={n}>第 {n} 章　{chapters.find(c=>c.chapter===n)?.title || "待起草"}</option>)}</select></label>
       <label>场景<select disabled={job.busy || !here?.scenes.length} value={scene?.id || ""} onChange={e=>go(chapter,e.target.value)}>
-        {!scene && <option value="">还没有场景</option>}{here?.scenes.map(s=><option key={s.id} value={s.id}>{s.id}　{s.title}</option>)}</select></label>
-      {scene && <><label>本场景节拍<textarea rows={12} value={beat} onChange={e=>setBeat(e.target.value)}/></label><div className="actions">
-        {[false,true].map(confirm=><button key={String(confirm)} disabled={job.busy || !beat.trim()} onClick={()=>void job.work(async()=>{
+        {!scene && <option value="">还没有场景</option>}{here?.scenes.map(s=><option key={s.id} value={s.id}>{s.id}　{s.title} · {s.id===scene?.id?scene.status:s.status}</option>)}</select></label>
+      {scene && <><label>本场景节拍<textarea rows={12} readOnly={scene.status==="已通过"} value={beat} onChange={e=>setBeat(e.target.value)}/></label><div className="actions">
+        {[false,true].map(confirm=><button key={String(confirm)} disabled={job.busy || scene.status==="已通过" || !beat.trim()} onClick={()=>void job.work(async()=>{
           await act({action:"beat",sceneId:scene.id,beat,confirm});await refreshScene();job.setMessage(confirm?"节拍已确认。":"节拍草案已保存。");
         })}>{confirm?"确认节拍":"保存节拍草案"}</button>)}</div></>}
       <label>要起草的章号<input type="number" min={1} value={target||""} onChange={e=>setTarget(Number(e.target.value))}/></label>
@@ -71,13 +87,17 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{boo
             const r=await act({action:"adopt",...proposal});setRaw("");setProposal(null);router.refresh();go(proposal.chapter,r.ids[0]);job.setMessage("已采用节拍。");
           })}>采用这些节拍</button></>}</section>}
     </section><section className="panel stack"><h2>正文</h2>
-      {scene ? <><p className="muted">当前正文 · {countBodyWords(scene.body)} 字</p><article className="prose-text">{scene.body||"还没有选定正文。"}</article>
+      {scene ? <><p className="muted">当前正文 · {countBodyWords(scene.body)} 字</p>{scene.status==="已通过"&&!reopen && <button onClick={()=>{setReopen(true);job.setMessage("已开放审改；实际修改正文时将回到待审。");}}>继续修改</button>}
+        <SelectableBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} preview={note=>preview("局部修改",3,note)}/>
+        {changes && <ChangeList key={changes.id} proposal={changes} busy={job.busy} apply={accepted=>void job.work(async()=>{
+          const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,accepted});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
+        })}/>}
         <div><button className="primary" disabled={job.busy || !canWrite} onClick={()=>preview("生成正文")}>{scene.drafts.length?"再生成一版":"生成"}</button>
-          {!canWrite && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>
+          {!canWrite && scene.status!=="已通过" && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>
         {scene.drafts.length>0 && <><h3>候选版本</h3><label>查看版本<select value={picked} onChange={e=>{setPicked(e.target.value);if(e.target.value===other)setOther("");}}>
-          {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {v.origin ? channelNames[v.origin.channel]+" · "+v.origin.model : "旧版 · 来源未记录"} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>
+          {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {origin(v)} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>
           {scene.drafts.length>1 && <label>并排对比<select value={other} onChange={e=>setOther(e.target.value)}><option value="">不对比</option>
-            {scene.drafts.map((v,i)=>v.name!==picked && <option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {v.origin ? channelNames[v.origin.channel]+" · "+v.origin.model : "来源未记录"}</option>)}</select></label>}
+            {scene.drafts.map((v,i)=>v.name!==picked && <option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {origin(v)}</option>)}</select></label>}
           {candidate && <><p className="muted">所选候选 · 正文 {countBodyWords(candidate.body)} 字</p>
             {candidate.warning && <p className="notice">{candidate.warning}</p>}
             <div className={comparison?"compare":"stack"}><article className="prose-text">{candidate.body}</article>
@@ -85,7 +105,14 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred}:{boo
             <details><summary>候选完整原文</summary><pre className="source">{current?.text}</pre></details></>}
           <button disabled={job.busy || !current} onClick={()=>void job.work(async()=>{const r=await act({action:"choose",sceneId:scene.id,name:picked});await refreshScene();setOther("");setPicked("");job.setMessage(r.warning||"正文已选定，其他候选已收入历史版本。");})}>选定这一版</button></>}
         </> : <p className="muted">采用本章节拍并确认场景后，即可生成正文。</p>}</section>
-      <aside className="panel stack"><h2>{candidate?"候选审读":"审读"}</h2>{["自检","与节拍的偏差","反馈问题"].map(k=><section key={k}><h3>{k}</h3>
-        <div className="prose-text">{notes?.[k]||"暂无"}</div></section>)}</aside></div>}</main>;
+      <aside className="panel stack"><h2>当前场景审读</h2>{["自检","与节拍的偏差"].map(k=><section key={k}><h3>{k}</h3>
+        <div className="prose-text">{notes?.[k]||"暂无"}</div></section>)}
+        {scene && base && <><FeedbackForm key={scene.id+base.feedback} source={base.feedback} editable={editable} busy={job.busy} canMark={scene.status==="待审"}
+          save={(answers,extra)=>job.work(async()=>{const r=await act({action:"answers",sceneId:scene.id,base,answers,extra,reopen});await refreshScene();job.setMessage("已保存第 "+r.round+" 轮意见。");})}
+          revise={()=>preview("局部修改")} generateReport={()=>preview("反馈结果")}
+          manualReport={()=>setReport({raw:"",rows:parseResult(base.result),base})}/>
+          {base.result && <details><summary>已有反馈结果</summary><pre className="source">{base.result}</pre></details>}
+          {scene.status==="已通过" && <p className="hint">记忆抽取与规则回写将在 M4 提供</p>}</>}
+      </aside></div></main>;
 }
 

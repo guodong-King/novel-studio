@@ -11,7 +11,7 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
     const x=log.meta.codex;
     return <section className="panel"><a href={base}>← 返回日志列表</a><h2>{log.purpose}</h2>
       <p>{new Date(log.time).toLocaleString("zh-CN")} · {channelNames[log.channel]}
-        {" · "}{log.model} · {log.error ? "失败" : "成功"} · {(log.durationMs/1000).toFixed(1)} 秒</p>
+        {" · "}{log.model}{log.effort && " · 思考深度："+effortNames[log.effort]} · {log.error ? "失败" : "成功"} · {(log.durationMs/1000).toFixed(1)} 秒</p>
       <p>发送 {log.usage.发送字数} 字，返回 {log.usage.返回字数} 字</p>
       {log.error && <p className="notice">{log.error}</p>}
       {log.channel==="codex" && <div className="hint">
@@ -39,6 +39,6 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
   return <section className="panel logs"><h2>{book==="_shared"?"测试调用日志":"作品调用日志"}</h2>
     {logs.length ? <div className="table-scroll"><table><thead><tr>{["时间","用途","通道","型号","发送字数","返回字数","耗时","结果"].map(h=><th key={h}>{h}</th>)}</tr></thead>
       <tbody>{logs.map(r=><tr key={r.key}><td><a href={base+"?log="+encodeURIComponent(r.key)}>{new Date(r.time).toLocaleString("zh-CN")}</a></td>
-        <td>{r.purpose}</td><td>{channelNames[r.channel]}</td><td>{r.model}</td><td>{r.usage.发送字数}</td><td>{r.usage.返回字数}</td><td>{(r.durationMs/1000).toFixed(1)} 秒</td><td>{r.error?"失败":"成功"}</td></tr>)}</tbody></table></div> : <p className="muted">还没有调用记录。</p>}</section>;
+        <td>{r.purpose}</td><td>{channelNames[r.channel]}</td><td>{r.model}{r.effort && " · "+effortNames[r.effort]}</td><td>{r.usage.发送字数}</td><td>{r.usage.返回字数}</td><td>{(r.durationMs/1000).toFixed(1)} 秒</td><td>{r.error?"失败":"成功"}</td></tr>)}</tbody></table></div> : <p className="muted">还没有调用记录。</p>}</section>;
 }
 

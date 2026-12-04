@@ -1,3 +1,5 @@
+import { bundledCodexEfforts, effortNames } from "./channel-info.ts";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { withModelDirectory } from "../store/managed.ts";
 import { inspectAccountFiles, writingHomePath } from "../store/codex-home.ts";
@@ -28,7 +30,20 @@ export function writingCatalog(model: string, effort: Effort) {
 const off = ["shell_tool","shell_snapshot","apps","plugins","hooks","memories","browser_use","browser_use_external",
   "in_app_browser","computer_use","image_generation","view_image","multi_agent","multi_agent_v2","code_mode",
   "code_mode_host","goals","sleep_tool","tool_suggest","skill_mcp_dependency_install"];
-export function codexArgs(cwd: string, prompt: string, model: string, effort: Effort) {
+export async function verifiedCodexEfforts(model:string,home:string):Promise<Effort[]> {
+  const bundled=bundledCodexEfforts(model);
+  if(bundled)return bundled;
+  // 自定义型号不凭空声明能力。只查写作专用目录的公开型号清单，不查看登录文件。
+  try {
+    const catalog=JSON.parse(await readFile(path.join(home,"models_cache.json"),"utf8"));
+    const entry=catalog.models.find((m:{slug:string})=>m.slug===model);
+    const levels=entry?.supported_reasoning_levels?.map((l:{effort:string})=>l.effort).filter((v:string)=>Object.hasOwn(effortNames,v));
+    if(levels?.length)return levels;
+  } catch { /* 没有可验证的型号声明，不启动写作调用。 */ }
+  throw new ModelError("Codex 型号目录未列出该型号的思考深度，请选择已确认的型号。");
+}
+export function codexArgs(cwd: string, prompt: string, model: string, effort: Effort, levels=bundledCodexEfforts(model)??[]) {
+  if(!levels.includes(effort))throw new ModelError("Codex 型号不支持所选思考深度。");
   const tmp = path.dirname(prompt);
   const config = [
     "model_instructions_file=" + JSON.stringify(prompt),
@@ -120,7 +135,8 @@ export const codex: Channel = {
     const env=codexEnv(account.home);
     if (account.notice) throw new ModelError(account.notice);
     const effort=call.effort ?? "medium";
-    return withModelDirectory(call.system,(cwd,prompt)=>runCodex(call,cwd,codexArgs(cwd,prompt,call.model,effort),account,env),
+    const levels=await verifiedCodexEfforts(call.model,account.home);
+    return withModelDirectory(call.system,(cwd,prompt)=>runCodex(call,cwd,codexArgs(cwd,prompt,call.model,effort,levels),account,env),
       writingCatalog(call.model,effort));
   },
 };

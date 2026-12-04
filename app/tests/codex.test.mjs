@@ -14,7 +14,7 @@ import {readLog,listLogs} from "../src/lib/model/logs.ts";
 import {block} from "../src/lib/context/payload.ts";
 import {initialStudio} from "./fixtures/initial-studio.mjs";
 import {addDraft,getScene,saveBeat,chooseDraft} from "../src/lib/desk/index.ts";
-import {writeText} from "../src/lib/store/index.ts";
+import {readText,writeText} from "../src/lib/store/index.ts";
 const prior=process.env.NOVEL_STUDIO_ROOT;
 let root;
 before(async()=>{
@@ -115,7 +115,11 @@ test("Codex 和 Claude 争用同一个锁，忙时不启动第二个通道",asyn
 });
 test("旧候选不伪造来源，两通道的候选保留来源，选定后清理对应的附属资料",async()=>{
  const id="4-2",book="wugang";
- const s=await getScene(book,id);await saveBeat(book,id,s.beat,true);
+ const s=await getScene(book,id);
+ await assert.rejects(saveBeat(book,id,s.beat,true),/只读/);
+ const file="books/wugang/正文/第01卷/004-2_义庄.md";
+ await writeText(file,(await readText(file)).replace("状态: 已通过","状态: 待审"));
+ await saveBeat(book,id,s.beat,true);
  const raw="候选正文\n## 自检\n好\n## 与节拍的偏差\n无\n## 反馈问题\n是否通过";
  const old=await addDraft(book,id,raw);
  const one=await addDraft(book,id,raw,{channel:"claude",model:"opus"});
