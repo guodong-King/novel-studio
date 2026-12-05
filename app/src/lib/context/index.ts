@@ -81,7 +81,7 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
         block(6,"本次指令",[],"请为场景 "+req.sceneId+" 整理反馈结果表，只总结作者已经确认的结论。"));
       return {blocks,base};
     }
-    const task=currentFeedback(base.feedback);
+    const task=currentFeedback(base.feedback,base);
     if(!task)throw new StoreError("请先保存本轮回答、追加意见或批注。");
     last=block(10,"本场节拍、当前正文与修改要求",[file],"本场节拍：\n"+beat+"\n\n当前正文全文：\n"+base.body+"\n\n"+task+"\n\n请按模板提出逐条替换，不输出完整正文。");
   }

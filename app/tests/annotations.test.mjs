@@ -116,7 +116,8 @@ test("过期的增、改、删均不落盘；位置不符拒绝添加，通过�
   assert.equal(await readText(file),saved);
   await writeText(file,saved.replace("状态: 待审","状态: 已通过"));
   await assert.rejects(annotate({kind:"delete",id:1}),/继续修改/);
-  await saveAnnotation(book,id,{kind:"edit",id:1,opinion:"重开后编辑"},await base(),true);
+  await assert.rejects(saveAnnotation(book,id,{kind:"edit",id:1,opinion:"旧轮不可改"},await base(),true),/本轮没有/);
+  await saveAnnotation(book,id,{kind:"add",start:0,text:"窗台",opinion:"重开后新增"},await base(),true);
   assert.equal((await base()).status,"已通过");
 });
 test("旧版选段修改作为追加意见保留，已应用的旧轮不被本轮重写",async()=>{

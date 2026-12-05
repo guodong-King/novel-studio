@@ -44,7 +44,9 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const comparison=other && scene?.drafts.find(v=>v.name===other);
   const notes=scene?.notes;
   const base=scene && {body:scene.body,status:scene.status,feedback:scene.notes["反馈问题"]??"",result:scene.notes["反馈结果"]??""};
-  const feedback=useMemo(()=>parseFeedback(base?.feedback??""),[base?.feedback]);
+  const feedback=useMemo(()=>parseFeedback(notes?.["反馈问题"]??"",{
+    status:scene?.status??"",result:notes?.["反馈结果"]??"",
+  }),[notes,scene?.status]);
   const located=useMemo(()=>locateAnnotations(scene?.body??"",feedback.current.annotations),[scene?.body,feedback]);
   const editable=!!scene && (scene.status==="待审" || scene.status==="已通过"&&reopen);
   const origin=(v:Scene["drafts"][number])=>v.origin?channelNames[v.origin.channel]+" · "+v.origin.model+(v.origin.effort?" · "+effortNames[v.origin.effort]:""):"旧版 · 来源未记录";

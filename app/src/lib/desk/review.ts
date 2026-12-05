@@ -1,7 +1,7 @@
 import type { AnnotationChange } from "./annotations.ts";
 import { isScalar } from "yaml";
 import { findScene, edit } from "./index.ts";
-import { formatRound, parseFeedback, hasOpinions, writeCurrentRound, type FeedbackRound } from "./feedback.ts";
+import { approvalEnd, formatRound, parseFeedback, hasOpinions, writeCurrentRound, type FeedbackRound } from "./feedback.ts";
 import { applyReplacements, locate, resultMarkdown, type Replacement, type ResultRow } from "./proposals.ts";
 import { reviewSections, splitFrontMatter } from "../word-count.ts";
 import { sceneParts } from "./format.ts";
@@ -43,16 +43,32 @@ export function manualSceneEdit(before:string,after:string) {
   let old;
   try { old=sceneParts(before); } catch { return {content:after,notice:""}; }
   const next=sceneParts(after);
-  const previous=old.doc.get("状态");
-  if(previous==="已通过" && old.body.replace(/\r\n/g,"\n")!==next.body.replace(/\r\n/g,"\n"))
-    return {content:statusIn(after,"待审"),notice:"正文已修改，状态已回到待审。"};
-  if(next.doc.get("状态")==="已通过" && previous!=="已通过" && previous!=="待审")
+  const previous=reviewBase(old),updated=reviewBase(next);
+  const demote=previous.status==="已通过" && old.body.replace(/\r\n/g,"\n")!==next.body.replace(/\r\n/g,"\n");
+  if(updated.status==="已通过" && previous.status!=="已通过" && previous.status!=="待审")
     throw new StoreError("只有待审场景可以标记通过。");
-  return {content:after,notice:""};
+  let content=demote?statusIn(after,"待审"):after;
+  if(previous.status==="待审" && updated.status==="已通过"){
+    content=closeOnApproval(content,updated.feedback,previous);
+  } else if((demote || updated.status!=="已通过") && !updated.result && parseFeedback(updated.feedback,previous).legacyClosed){
+    // 手动改稿可能同时消除旧文件唯一的通过凭据；先把已知边界留在文件里。
+    content=appendNote(content,updated.feedback,approvalEnd);
+  }
+  return {content,notice:demote?"正文已修改，状态已回到待审。":""};
 }
 function appendNote(src:string,previous:string,addition:string) {
   const nl=src.includes("\r\n")?"\r\n":"\n";
   return region(src,"反馈问题",(previous?previous+nl+nl:"")+addition.replace(/\r?\n/g,nl));
+}
+
+function closeOnApproval(source:string,feedback:string,previous:ReviewBase) {
+  return parseFeedback(feedback,previous).openStart===undefined ? source : appendNote(source,feedback,approvalEnd);
+}
+
+function feedbackForEdit(base:ReviewBase,nl:string) {
+  const {current,openStart,legacyClosed}=parseFeedback(base.feedback,base);
+  const text=legacyClosed ? base.feedback+nl+nl+approvalEnd : base.feedback;
+  return {text,current,openStart};
 }
 
 function updateOpenRound(book:string,id:string,expected:ReviewBase,reopen:boolean,update:(round:FeedbackRound,body:string)=>void) {
@@ -60,11 +76,11 @@ function updateOpenRound(book:string,id:string,expected:ReviewBase,reopen:boolea
     const scene=await findScene(book,id),base=reviewBase(scene);
     requireReview(base.status,reopen);
     checkBase(base,expected);
-    const {current,openStart}=parseFeedback(base.feedback);
+    const nl=scene.source.includes("\r\n")?"\r\n":"\n";
+    const {text,current,openStart}=feedbackForEdit(base,nl);
     update(current,base.body.replace(/\r\n/g,"\n"));
     if(!hasOpinions(current) && openStart===undefined)throw new StoreError("请填写回答、追加意见或批注。");
-    const nl=scene.source.includes("\r\n")?"\r\n":"\n";
-    const feedback=writeCurrentRound(base.feedback,current,openStart,nl);
+    const feedback=writeCurrentRound(text,current,openStart,nl);
     await writeText(scene.file,region(scene.source,"反馈问题",feedback),{content:scene.source});
     return {round:current.number,feedback:feedback.trim()};
   });
@@ -107,8 +123,8 @@ export function applyChanges(book:string,id:string,expected:ReviewBase,items:Rep
     const excerpt=(s:string)=>{const line=Array.from(s.replace(/\s+/g," ").trim());return line.length>48?line.slice(0,48).join("")+"…":line.join("");};
     const summary=items.map(p=>"“"+excerpt(p.original)+"” → "+(p.revised?"“"+excerpt(p.revised)+"”":"删除")+"（"+p.reason.replace(/\s+/g," ").trim()+"）").join("；");
     let record=changed ? "- 已应用 "+items.length+" 处修改："+summary : "- 已应用 0 处修改";
-    const {current,openStart}=parseFeedback(base.feedback);
-    if(openStart===undefined) record="### 第 "+current.number+" 轮意见\n\n"+record;
+    const {text,current,openStart}=feedbackForEdit(base,scene.source.includes("\r\n")?"\r\n":"\n");
+    if(openStart===undefined) record=formatRound(current)+"\n\n"+record;
     const nextRound=current.number+1;
     if(rework.length){
       // 正文读取时会去掉首尾空白。以读回后的正文定位，不能沿用修改前的偏移。
@@ -120,7 +136,7 @@ export function applyChanges(book:string,id:string,expected:ReviewBase,items:Rep
       record+="\n\n- 再改 "+annotations.length+" 处，转入第 "+nextRound+" 轮批注\n\n"+
         formatRound({number:nextRound,answers:[],extra:"",annotations,applied:[]});
     }
-    let src=appendNote(scene.source,base.feedback,record);
+    let src=appendNote(scene.source,text,record);
     if(changed){
       src=region(src,"正文",body);
       if(base.status==="已通过")src=statusIn(src,"待审");
@@ -139,7 +155,8 @@ export function approveScene(book:string,id:string,rows:ResultRow[],expected:Rev
     let table:string;
     try{table=resultMarkdown(rows);}catch(e){throw new StoreError((e as Error).message);}
     const nl=scene.source.includes("\r\n")?"\r\n":"\n";
-    await writeText(scene.file,statusIn(region(scene.source,"反馈结果",table.replace(/\n/g,nl)),"已通过"),{content:scene.source});
+    const closed=closeOnApproval(scene.source,base.feedback,base);
+    await writeText(scene.file,statusIn(region(closed,"反馈结果",table.replace(/\n/g,nl)),"已通过"),{content:scene.source});
   });
 }
 
