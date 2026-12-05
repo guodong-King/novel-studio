@@ -1,15 +1,53 @@
-import { isMap, stringify } from "yaml";
+import { CST, isMap, isScalar, Scalar, stringify } from "yaml";
 import { checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 import { headings, splitFrontMatter } from "../word-count.ts";
 import { readSections } from "./sections.ts";
 export { splitCandidate } from "./sections.ts";
-export function sceneParts(source: string) {
+export function sceneParts(source: string, keepSourceTokens = false) {
   const { header, rest } = splitFrontMatter(source);
   if (!header) throw new StoreError("场景缺少开头的场景资料。");
-  const doc = checkedYaml(header.replace(/^\uFEFF?---[^\n]*\n/, "").replace(/^(?:---|\.\.\.)[ \t]*\r?$(?:\n)?$/m, ""));
+  const doc = checkedYaml(header.replace(/^\uFEFF?---[^\n]*\n/, "").replace(/^(?:---|\.\.\.)[ \t]*\r?$(?:\n)?$/m, ""),keepSourceTokens);
   if (!isMap(doc.contents)) throw new StoreError("场景资料的格式不正确。");
   return { doc, rest, ...readSections(rest, true) };
+}
+
+// 只拼接被编辑的 YAML 值，不重新序列化文件头。其它字段、正文及审读小节均沿用原始字符串。
+export function editBeatSource(source:string, beat:string, confirm:boolean, reopen:boolean) {
+  const {doc}=sceneParts(source,true);
+  const map=doc.contents;
+  if (!isMap(map) || !map.srcToken) throw new StoreError("无法定位场景资料。");
+  const status=doc.get("状态");
+  if (status==="已通过" && !reopen) throw new StoreError("已通过的场景只读，请先点“继续修改”。");
+  if (!beat.trim()) throw new StoreError("节拍不能为空。");
+  const offset=source.indexOf("\n")+1;
+  const nl=source[offset-2]==="\r" ? "\r\n" : "\n";
+  const {srcToken:root,items,flow}=map;
+  const edits:{at:number;length:number;text:string}[]=[];
+  function field(name:string, value:string) {
+    const pair=items.find(p=>isScalar(p.key) && p.key.value===name);
+    if (isScalar(pair?.value) && pair.value.value===value) return;
+    const token=pair?.srcToken?.value;
+    if (CST.isScalar(token)) {
+      const length=CST.stringify(token).length;
+      token.indent=root.indent;
+      CST.setScalarValue(token,value,{afterKey:true,inFlow:!!flow,
+        type:name==="节拍" ? (flow ? Scalar.QUOTE_DOUBLE : Scalar.BLOCK_LITERAL) : undefined});
+      edits.push({at:offset+token.offset,length,text:CST.stringify(token).replace(/\r?\n/g,nl)});
+    } else if (!pair) {
+      const fieldText=flow ? name+": "+JSON.stringify(value)+", " :
+        name+": "+CST.stringify(CST.createScalarToken(value,{indent:root.indent+2,type:Scalar.BLOCK_LITERAL})).replace(/\n/g,nl)+" ".repeat(root.indent);
+      edits.push({at:offset+root.offset+(flow?1:0),length:0,text:fieldText});
+    } else {
+      const colon=pair.srcToken?.sep?.find(t=>t.type==="map-value-ind");
+      if (token || !colon) throw new StoreError("场景中的“"+name+"”应为文本。");
+      edits.push({at:offset+colon.offset+1,length:0,text:" "+JSON.stringify(value)});
+    }
+  }
+  field("节拍",beat.replace(/\r\n/g,"\n").trimEnd()+"\n");
+  if (status!=="待审" && status!=="已通过") field("状态",confirm?"节拍已确认":"节拍草案");
+  for (const e of edits.sort((a,b)=>b.at-a.at)) source=source.slice(0,e.at)+e.text+source.slice(e.at+e.length);
+  return source;
 }
 export function sceneContent(header: string, body = "", notes: Record<string, string> = {}) {
   return "---\n" + header.trimEnd() + "\n---\n\n" + (body ? body + "\n\n" : "") +

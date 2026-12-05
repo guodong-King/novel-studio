@@ -45,8 +45,8 @@ export function readBytes(file: string) {
   return studioPath(file).then(target => readFile(target));
 }
 
-export function checkedYaml(text: string) {
-  const doc = parseDocument(text);
+export function checkedYaml(text: string, keepSourceTokens = false) {
+  const doc = parseDocument(text, {keepSourceTokens});
   const error = doc.errors[0];
   if (error) throw new StoreError(`第 ${error.linePos?.[0]?.line ?? 1} 行附近的格式不正确，请检查缩进、冒号和引号。`);
   try { doc.toJS(); } catch { throw new StoreError("文档中的引用无法展开，请检查引用名称和层数。"); }

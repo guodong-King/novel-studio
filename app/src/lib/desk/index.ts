@@ -14,7 +14,7 @@ async function draftOrigin(file:string):Promise<DraftOrigin|null> {
   try { return JSON.parse(await readData(file+".json")); }
   catch (e) { if (hasCode(e,"ENOENT")) return null; throw e; }
 }
-import { beatInfo, emptyScene, positive, sceneContent, sceneNumber, sceneParts, splitCandidate, type BeatDraft } from "./format.ts";
+import { beatInfo, editBeatSource, emptyScene, positive, sceneContent, sceneNumber, sceneParts, splitCandidate, type BeatDraft } from "./format.ts";
 
 export async function deskIndex(book: string) {
   return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ chapter: c.number, title: c.title,
@@ -40,7 +40,7 @@ export async function getScene(book: string, id: string) {
     const file=folder+"/"+name;
     return {name,text:await readData(file),origin:await draftOrigin(file)};
   }));
-  return { id, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
+  return { id, source:scene.source, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
     body: scene.body, notes: scene.notes, drafts };
 }
 export async function requireConfirmed(book: string, id: string) {
@@ -95,14 +95,11 @@ export function adoptBeats(book: string, draft: BeatDraft) {
     return ids;
   });
 }
-export function saveBeat(book: string, id: string, beat: string, confirm: boolean) {
+export function saveBeat(book: string, id: string, beat: string, confirm: boolean, expectedSource:string, reopen=false) {
   return edit(async () => {
-    const scene = await findScene(book,id);
-    if (!beat.trim()) throw new StoreError("节拍不能为空。");
-    if (scene.doc.get("状态")==="已通过") throw new StoreError("已通过的场景只读；如需修改正文，请点“继续修改”。");
-    scene.doc.set("节拍", beat.trimEnd() + "\n");
-    scene.doc.set("状态", confirm ? "节拍已确认" : "节拍草案");
-    await writeText(scene.file, "---\n" + scene.doc.toString() + "---\n" + scene.rest);
+    const file=await findSceneFile(book,id);
+    const updated=editBeatSource(expectedSource,beat,confirm,reopen);
+    await writeText(file,updated,{content:expectedSource});
   });
 }
 export function addDraft(book: string, id: string, text: string, origin?:DraftOrigin) {

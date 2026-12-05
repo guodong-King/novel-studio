@@ -49,19 +49,26 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   }),[notes,scene?.status]);
   const located=useMemo(()=>locateAnnotations(scene?.body??"",feedback.current.annotations),[scene?.body,feedback]);
   const editable=!!scene && (scene.status==="待审" || scene.status==="已通过"&&reopen);
+  const reviewStage=scene?.status==="待审" || scene?.status==="已通过";
   const origin=(v:Scene["drafts"][number])=>v.origin?channelNames[v.origin.channel]+" · "+v.origin.model+(v.origin.effort?" · "+effortNames[v.origin.effort]:""):"旧版 · 来源未记录";
   const next=Math.max(0,...chapters.map(c=>c.chapter))+1;
   const numbers=[...new Set([...chapters.map(c=>c.chapter),chapter,next])].sort((a,b)=>a-b);
   const here=chapters.find(c=>c.chapter===chapter);
-  function syncFeedback(source:string) {
-    setScene(prev=>prev && {...prev,notes:{...prev.notes,反馈问题:source}});
+  function persistBeat(confirm=false) {
+    if (!scene) return;
+    void job.work(async()=>{
+      await act({action:"beat",sceneId:scene.id,beat,confirm,reopen,expectedSource:scene.source});
+      await refreshScene();
+      job.setMessage(reviewStage?"节拍已保存，正文和审改进度不变。":confirm?"节拍已确认。":"节拍草案已保存。");
+    });
   }
   async function saveRoundEdit(command:object,notice:(round:number)=>string):Promise<string> {
     let error="";
     await job.work(async()=>{
       try {
-        const r=await act({...command,sceneId:scene!.id,base,reopen});
-        syncFeedback(r.feedback);
+        const r=await act({...command,sceneId:scene!.id,base:{...base,source:scene!.source},reopen});
+        // 本页写入成功，推进文件基线，但保留尚未保存的节拍输入。
+        setScene(prev=>prev && {...prev,source:r.source,notes:{...prev.notes,反馈问题:r.feedback}});
         job.setMessage(notice(r.round));
       } catch(e) {
         error=e instanceof Error?e.message:"本轮意见未保存。";
@@ -99,10 +106,11 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
         {numbers.map(n=><option key={n} value={n}>第 {n} 章　{chapters.find(c=>c.chapter===n)?.title || "待起草"}</option>)}</select></label>
       <label>场景<select disabled={job.busy || !here?.scenes.length} value={scene?.id || ""} onChange={e=>go(chapter,e.target.value)}>
         {!scene && <option value="">还没有场景</option>}{here?.scenes.map(s=><option key={s.id} value={s.id}>{s.id}　{s.title} · {s.id===scene?.id?scene.status:s.status}</option>)}</select></label>
-      {scene && <><label>本场景节拍<textarea rows={12} readOnly={scene.status==="已通过"} value={beat} onChange={e=>setBeat(e.target.value)}/></label><div className="actions">
-        {[false,true].map(confirm=><button key={String(confirm)} disabled={job.busy || scene.status==="已通过" || !beat.trim()} onClick={()=>void job.work(async()=>{
-          await act({action:"beat",sceneId:scene.id,beat,confirm});await refreshScene();job.setMessage(confirm?"节拍已确认。":"节拍草案已保存。");
-        })}>{confirm?"确认节拍":"保存节拍草案"}</button>)}</div></>}
+      {scene && <><label>本场景节拍<textarea rows={12} readOnly={job.busy || (reviewStage && !editable)} value={beat} onChange={e=>setBeat(e.target.value)}/></label>
+        {reviewStage ? (editable ? <><button disabled={job.busy || !beat.trim()} onClick={()=>persistBeat()}>保存节拍</button>
+          <small className="muted">只更新节拍，正文和审改进度不变</small></> : <small className="muted">点“继续修改”后可编辑节拍。</small>) :
+          <div className="actions">{[false,true].map(confirm=><button key={String(confirm)} disabled={job.busy || !beat.trim()}
+            onClick={()=>persistBeat(confirm)}>{confirm?"确认节拍":"保存节拍草案"}</button>)}</div>}</>}
       <label>要起草的章号<input type="number" min={1} value={target||""} onChange={e=>setTarget(Number(e.target.value))}/></label>
       <label>本章附加要求（选填）<textarea rows={3} value={extra} onChange={e=>setExtra(e.target.value)}/></label>
       <button disabled={job.busy||target<1} onClick={()=>preview("起草节拍")}>起草本章节拍</button>

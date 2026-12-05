@@ -153,7 +153,7 @@ test("采用、编辑确认、候选选择：未选稿和旧正文可从场景�
   assert.match(original,/状态: 节拍草案/);assert.match(original,/节拍: \|/);
   await assert.rejects(adoptBeats(book,draft),/已存在/);assert.equal(await readText(file),original);
   await assert.rejects(requireConfirmed(book,"5-1"),/先确认/);
-  await saveBeat(book,"5-1",draft.beats[0]+"\n附记: 保留",true);
+  await saveBeat(book,"5-1",draft.beats[0]+"\n附记: 保留",true,original);
   await requireConfirmed(book,"5-1");
   const one=await addDraft(book,"5-1",candidate);
   await addDraft(book,"5-1",candidate.replace("封口的灰","信上的雪"));

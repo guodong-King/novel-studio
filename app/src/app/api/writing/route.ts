@@ -23,7 +23,8 @@ import type { ResultRow } from "../../../lib/desk/proposals";
 function readBase(input:unknown):ReviewBase {
   if(!input||typeof input!=="object")throw new StoreError("缺少审读时的原稿。");
   const b=input as Record<string,unknown>;
-  return {body:inputText(b.body),feedback:inputText(b.feedback),result:inputText(b.result),status:inputText(b.status)};
+  return {body:inputText(b.body),feedback:inputText(b.feedback),result:inputText(b.result),status:inputText(b.status),
+    ...(b.source===undefined?{}:{source:inputText(b.source)})};
 }
 function annotationInput(input:unknown):AnnotationChange {
   if(!input || typeof input!=="object")throw new StoreError("批注内容不完整。");
@@ -98,7 +99,7 @@ async function action(req: Request) {
       if (!Array.isArray(b.beats) || !b.beats.every(t => typeof t === "string")) throw new StoreError("缺少场景节拍。");
       return { ids: await adoptBeats(book,{ chapter:positive(b.chapter),title:inputText(b.title),hook:inputText(b.hook,""),beats:b.beats }) };
     }
-    case "beat": await saveBeat(book,inputText(b.sceneId),inputText(b.beat),b.confirm === true); return {};
+    case "beat": await saveBeat(book,inputText(b.sceneId),inputText(b.beat),b.confirm===true,inputText(b.expectedSource),b.reopen===true); return {};
     case "choose": return { warning: await chooseDraft(book,inputText(b.sceneId),inputText(b.name)) };
     default: throw new StoreError("没有这项写作操作。");
   }

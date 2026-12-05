@@ -8,7 +8,7 @@ import { sceneParts } from "./format.ts";
 import { writeText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
 
-export interface ReviewBase {body:string;feedback:string;result:string;status:string}
+export interface ReviewBase {body:string;feedback:string;result:string;status:string;source?:string}
 export function reviewBase(s:ReturnType<typeof sceneParts>):ReviewBase {
   return {body:s.body,feedback:s.notes["反馈问题"]??"",result:s.notes["反馈结果"]??"",status:String(s.doc.get("状态"))};
 }
@@ -81,8 +81,9 @@ function updateOpenRound(book:string,id:string,expected:ReviewBase,reopen:boolea
     update(current,base.body.replace(/\r\n/g,"\n"));
     if(!hasOpinions(current) && openStart===undefined)throw new StoreError("请填写回答、追加意见或批注。");
     const feedback=writeCurrentRound(text,current,openStart,nl);
-    await writeText(scene.file,region(scene.source,"反馈问题",feedback),{content:scene.source});
-    return {round:current.number,feedback:feedback.trim()};
+    const source=region(scene.source,"反馈问题",feedback);
+    await writeText(scene.file,source,{content:expected.source ?? scene.source});
+    return {round:current.number,feedback:feedback.trim(),source};
   });
 }
 
