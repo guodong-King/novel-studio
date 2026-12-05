@@ -1,7 +1,7 @@
 import { locate } from "./proposals.ts";
 
 /** start 是换行统一为 LF 后的 UTF-16 偏移，与浏览器 Range 一致；原文才是定位依据。 */
-export interface Annotation { id:number; start:number|null; text:string; opinion:string }
+export interface Annotation { id:number; start:number|null; text:string; opinion:string; rejectedProposal?:string }
 export type AnnotationChange =
   | { kind:"add"; start:number; text:string; opinion:string }
   | { kind:"edit"; id:number; opinion:string }

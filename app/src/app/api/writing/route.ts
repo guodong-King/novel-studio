@@ -7,7 +7,7 @@ import { cancelJob, exclusive, runJob } from "../../../lib/model";
 import { accountAction } from "../../../lib/model/codex-account";
 import { randomUUID } from "node:crypto";
 import { getScene, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
-import { prepare, sendPreview, applyAccepted } from "../../../lib/desk/preview";
+import { prepare, sendPreview, applyDecisions } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
 
 function subscriptionChoice(value:unknown) {
@@ -85,8 +85,9 @@ async function action(req: Request) {
     }
     case "annotation": return saveAnnotation(book,inputText(b.sceneId),annotationInput(b.change),readBase(b.base),b.reopen===true);
     case "applyChanges": {
-      if(!Array.isArray(b.accepted))throw new StoreError("请选择接受的修改。");
-      return applyAccepted(book,inputText(b.sceneId),inputText(b.id),b.accepted);
+      const rework=b.rework??[];
+      if(!Array.isArray(b.accepted) || !Array.isArray(rework))throw new StoreError("请逐条核对提案决定。");
+      return applyDecisions(book,inputText(b.sceneId),inputText(b.id),{accepted:b.accepted,rework});
     }
     case "approve": {
       if(b.confirmed!==true||!Array.isArray(b.rows))throw new StoreError("请先核对反馈结果并确认通过。");

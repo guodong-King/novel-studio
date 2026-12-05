@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { diffChars } from "diff";
 import { hasOpinions, type parseFeedback } from "../lib/desk/feedback";
-import { resultHeader,resultMarkdown,type ResultRow,type Replacement } from "../lib/desk/proposals";
+import { resultHeader,resultMarkdown,type ProposalDecisions,type ResultRow,type Replacement } from "../lib/desk/proposals";
 import type { ReviewBase } from "../lib/desk/review";
 
 export type ChangeSet = {id:string;raw:string;warning:string;untouched:string;items:(Replacement & {at:number})[]};
@@ -11,22 +11,41 @@ export function TextDifference({before,after}:{before:string;after:string}) {
   return <div className="prose-text review-diff">{diffChars(before,after).map((part,i)=>part.added?<ins key={i}>{part.value}</ins>:
     part.removed?<del key={i}>{part.value}</del>:<span key={i}>{part.value}</span>)}</div>;
 }
-export function ChangeList({proposal,busy,apply}:{proposal:ChangeSet;busy:boolean;apply:(indexes:number[])=>void}) {
-  const [choices,set]=useState<Record<number,"接受"|"拒绝">>({});
+export function ChangeList({proposal,busy,apply}:{proposal:ChangeSet;busy:boolean;apply:(decisions:ProposalDecisions)=>void}) {
+  const [choices,setChoices]=useState<Record<number,"接受"|"再改"|"不改">>({});
+  const [opinions,setOpinions]=useState<Record<number,string>>({});
   const panel=useRef<HTMLElement>(null);
   useEffect(()=>{panel.current?.scrollIntoView({block:"start"});},[proposal.id]);
   const accepted=proposal.items.flatMap((_,i)=>choices[i]==="接受"?[i]:[]);
+  const rework=proposal.items.flatMap((_,index)=>choices[index]==="再改"?[{index,opinion:opinions[index]??""}]:[]);
+  const undecided=proposal.items.filter((_,i)=>!choices[i]).length;
+  const missingOpinion=rework.some(r=>!r.opinion.trim());
   return <section className="stack review-box" ref={panel}><h3>修改提案</h3>{proposal.warning && <p className="notice">{proposal.warning}</p>}
     <details open={!!proposal.warning}><summary>模型完整原文</summary><pre className="source">{proposal.raw}</pre></details>
-    {proposal.items.length>0 && <button disabled={busy} onClick={()=>set(Object.fromEntries(proposal.items.map((p,i)=>[i,p.at>=0?"接受":"拒绝"])))}>全部接受可定位的</button>}
+    {proposal.items.length>0 && <button disabled={busy||!proposal.items.some(p=>p.at>=0)} onClick={()=>{
+      setChoices(previous=>{
+        const next={...previous};
+        proposal.items.forEach((p,i)=>{if(p.at>=0)next[i]="接受";});
+        return next;
+      });
+    }}>全部接受可定位的</button>}
     {proposal.items.map((p,i)=><section key={i} className="review-item"><h4>第 {i+1} 处 · {choices[i]??"待决定"}</h4>
       {p.at<0 && <><p className="notice">原文对不上，无法自动替换。</p>
         <details><summary>查看可手动复制的新文</summary><textarea aria-label="可手动复制的新文" readOnly value={p.revised} onFocus={e=>e.target.select()}/></details></>}
       <TextDifference before={p.original} after={p.revised}/><p>{p.reason}</p><div className="actions">
-        <button disabled={busy||p.at<0} onClick={()=>set({...choices,[i]:"接受"})}>接受</button><button disabled={busy} onClick={()=>set({...choices,[i]:"拒绝"})}>拒绝</button></div>
+        {(["接受","再改","不改"] as const).map(choice=><button key={choice} aria-pressed={choices[i]===choice}
+          className={choices[i]===choice?"primary":undefined} disabled={busy||(choice==="接受"&&p.at<0)}
+          onClick={()=>setChoices({...choices,[i]:choice})}>{choice}</button>)}</div>
+      {choices[i]==="再改" && <label>再改意见（必填）
+        <textarea rows={2} required disabled={busy} aria-label={"第 "+(i+1)+" 处再改意见"} placeholder="这个改法哪里不对？希望怎样改？"
+          value={opinions[i]??""} onChange={e=>setOpinions({...opinions,[i]:e.target.value})}/></label>}
     </section>)}
     <h4>没有改的意见</h4><div className="prose-text">{proposal.untouched||"未提供"}</div>
-    {proposal.items.length>0 && <button className="primary" disabled={busy||!accepted.length} onClick={()=>apply(accepted)}>应用已接受的修改（{accepted.length}）</button>}
+    {proposal.items.length>0 && <div className="stack">
+      {undecided>0 && <small className="muted">还有 {undecided} 条未决定，将按不改处理。</small>}
+      {missingOpinion && <small className="notice">请填完再改意见。</small>}
+      <button className="primary" disabled={busy||missingOpinion||(!accepted.length&&!rework.length)}
+        onClick={()=>apply({accepted,rework})}>应用决定</button></div>}
   </section>;
 }
 

@@ -1,8 +1,8 @@
 import type { AnnotationChange } from "./annotations.ts";
 import { isScalar } from "yaml";
 import { findScene, edit } from "./index.ts";
-import { parseFeedback, hasOpinions, writeCurrentRound, type FeedbackRound } from "./feedback.ts";
-import { applyReplacements, resultMarkdown, type Replacement, type ResultRow } from "./proposals.ts";
+import { formatRound, parseFeedback, hasOpinions, writeCurrentRound, type FeedbackRound } from "./feedback.ts";
+import { applyReplacements, locate, resultMarkdown, type Replacement, type ResultRow } from "./proposals.ts";
 import { reviewSections, splitFrontMatter } from "../word-count.ts";
 import { sceneParts } from "./format.ts";
 import { writeText } from "../store/index.ts";
@@ -93,24 +93,41 @@ export function saveAnnotation(book:string,id:string,change:AnnotationChange,exp
     }
   });
 }
-export function applyChanges(book:string,id:string,expected:ReviewBase,items:Replacement[],reopen=false) {
+type ReviewOptions = {reopen?:boolean; rework?:{item:Replacement; opinion:string}[]};
+export function applyChanges(book:string,id:string,expected:ReviewBase,items:Replacement[],{reopen=false,rework=[]}:ReviewOptions={}) {
   return edit(async()=>{
     const scene=await findScene(book,id),base=reviewBase(scene);
     requireReview(base.status,reopen);checkBase(base,expected);
-    if(!items.length)throw new StoreError("请先接受至少一处修改。");
+    if(!items.length && !rework.length)throw new StoreError("没有需要应用的决定，请选择“接受”或“再改”。");
+    if(rework.some(r=>!r.opinion.trim()))throw new StoreError("请为每一处“再改”填写意见。");
     let body:string;
     try { body=applyReplacements(base.body,items); } catch(e){throw new StoreError((e as Error).message);}
-    if(body===base.body)throw new StoreError("所选提案没有改变正文，未写入。");
+    const changed=body!==base.body;
+    if(!changed && !rework.length)throw new StoreError("所选提案没有改变正文，未写入。");
     const excerpt=(s:string)=>{const line=Array.from(s.replace(/\s+/g," ").trim());return line.length>48?line.slice(0,48).join("")+"…":line.join("");};
     const summary=items.map(p=>"“"+excerpt(p.original)+"” → "+(p.revised?"“"+excerpt(p.revised)+"”":"删除")+"（"+p.reason.replace(/\s+/g," ").trim()+"）").join("；");
-    let record="- 已应用 "+items.length+" 处修改："+summary;
+    let record=changed ? "- 已应用 "+items.length+" 处修改："+summary : "- 已应用 0 处修改";
     const {current,openStart}=parseFeedback(base.feedback);
     if(openStart===undefined) record="### 第 "+current.number+" 轮意见\n\n"+record;
+    const nextRound=current.number+1;
+    if(rework.length){
+      // 正文读取时会去掉首尾空白。以读回后的正文定位，不能沿用修改前的偏移。
+      const manuscript=body.trim();
+      const annotations=rework.map(({item,opinion},i)=>{
+        const at=locate(manuscript,item.original);
+        return {id:i+1,start:at<0?null:at,text:item.original,opinion,rejectedProposal:item.revised};
+      });
+      record+="\n\n- 再改 "+annotations.length+" 处，转入第 "+nextRound+" 轮批注\n\n"+
+        formatRound({number:nextRound,answers:[],extra:"",annotations,applied:[]});
+    }
     let src=appendNote(scene.source,base.feedback,record);
-    src=region(src,"正文",body);
-    if(base.status==="已通过")src=statusIn(src,"待审");
+    if(changed){
+      src=region(src,"正文",body);
+      if(base.status==="已通过")src=statusIn(src,"待审");
+    }
     await writeText(scene.file,src,{content:scene.source});
-    return base.status==="已通过"?"正文已修改，状态已回到待审。":"已应用 "+items.length+" 处修改。";
+    const message=changed ? (base.status==="已通过"?"正文已修改，状态已回到待审。":"已应用 "+items.length+" 处修改。") : "正文未改。";
+    return message+(rework.length ? rework.length+" 处再改已转入第 "+nextRound+" 轮批注。" : "");
   });
 }
 export function approveScene(book:string,id:string,rows:ResultRow[],expected:ReviewBase,replace:boolean) {

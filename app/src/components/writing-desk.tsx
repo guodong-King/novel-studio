@@ -114,8 +114,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
     </section><section className="panel stack"><h2>正文</h2>
       {scene ? <><p className="muted">当前正文 · {countBodyWords(scene.body)} 字</p>{scene.status==="已通过"&&!reopen && <button onClick={()=>{setReopen(true);job.setMessage("已开放审改；实际修改正文时将回到待审。");}}>继续修改</button>}
         <AnnotatedBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} notes={editable?located:[]} persist={persistAnnotation} jump={jump}/>
-        {changes && <ChangeList key={changes.id} proposal={changes} busy={job.busy} apply={accepted=>void job.work(async()=>{
-          const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,accepted});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
+        {changes && <ChangeList key={changes.id} proposal={changes} busy={job.busy} apply={decisions=>void job.work(async()=>{
+          const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,...decisions});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
         })}/>}
         <div><button className="primary" disabled={job.busy || !canWrite} onClick={()=>preview("生成正文")}>{scene.drafts.length?"再生成一版":"生成"}</button>
           {!canWrite && scene.status!=="已通过" && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>

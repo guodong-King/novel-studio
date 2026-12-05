@@ -24,6 +24,8 @@ function NoteItem({note,busy,persist,jump}:{note:LocatedAnnotation;busy:boolean;
       <button className="annotation-link" onClick={()=>jump(note.id)} aria-label={"定位批注 "+note.id}>批注 {note.id} · {excerpt(note.text)}</button> :
       <strong>批注 {note.id} · {excerpt(note.text)}</strong>}
     {note.at<0 && <><p className="notice">原文已变化，找不到位置</p><details><summary>查看原文</summary><blockquote className="prose-text">{note.text}</blockquote></details></>}
+    {note.rejectedProposal!==undefined && <details><summary>未采纳的提议</summary>
+      <blockquote className="prose-text">{note.rejectedProposal || "（删除这段原文）"}</blockquote></details>}
     {draft===null ? <><p className="prose-text">{note.opinion}</p><div className="actions">
       <button disabled={busy} onClick={()=>{setDraft({original:note.opinion,value:note.opinion});setError("");}}>编辑</button>
       <button disabled={busy} onClick={()=>void submit({kind:"delete",id:note.id})}>删除</button></div></> :

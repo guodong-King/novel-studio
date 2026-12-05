@@ -1,4 +1,6 @@
 export interface Replacement { original:string; revised:string; reason:string }
+// 客户端只提交序号与作者意见，原文和未采纳的新文取自服务端保存的提案。
+export interface ProposalDecisions { accepted:number[]; rework:{index:number; opinion:string}[] }
 export type ResultRow = [string,string,string,string];
 export const resultHeader=["#","问题","结论","沉淀为规则"];
 

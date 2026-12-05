@@ -9,7 +9,7 @@ import { parseBeats } from "./format.ts";
 import type { ChannelId } from "../model/types.ts";
 import { writingAccount } from "../model/codex-account.ts";
 
-import { parseReplacements, parseResult, locate, type Replacement } from "./proposals.ts";
+import { parseReplacements, parseResult, locate, type ProposalDecisions, type Replacement } from "./proposals.ts";
 import { applyChanges, reviewBase } from "./review.ts";
 
 type Choices = {model?:string;effort?:string};
@@ -55,13 +55,19 @@ export function sendPreview(book: string, id: string, selected: number[], jobId:
     catch (err) { return { ...r, warning: err instanceof StoreError ? err.message : "无法拆分节拍，请查看原文。" }; }
   }, signal);
 }
-export async function applyAccepted(book:string,sceneId:string,id:string,indexes:number[]) {
+export async function applyDecisions(book:string,sceneId:string,id:string,{accepted,rework}:ProposalDecisions) {
   const p=previews.get(id);
   if(!p?.base || !p.edits || p.book!==book || p.req.sceneId!==sceneId || Date.now()-p.created>3600000)
     throw new StoreError("修改提案已失效，请重新生成。");
-  if(!indexes.length || new Set(indexes).size!==indexes.length || !indexes.every(i=>Number.isInteger(i)&&i>=0&&i<p.edits!.length))
-    throw new StoreError("请逐条选择要接受的修改。");
-  const message=await applyChanges(book,sceneId,p.base,indexes.map(i=>p.edits![i]),p.req.options?.reopen);
+  const edits=p.edits;
+  if(!rework.every(r=>r && typeof r.opinion==="string"))throw new StoreError("再改意见格式不正确。");
+  const indexes=[...accepted,...rework.map(r=>r.index)];
+  if(new Set(indexes).size!==indexes.length || !indexes.every(i=>Number.isInteger(i)&&i>=0&&i<edits.length))
+    throw new StoreError("每条提案只能选一个决定，请重新核对。");
+  const message=await applyChanges(book,sceneId,p.base,accepted.map(i=>edits[i]),{
+    reopen:p.req.options?.reopen,
+    rework:rework.map(({index,opinion})=>({item:edits[index],opinion})),
+  });
   previews.delete(id);
   return {message};
 }

@@ -36,9 +36,13 @@ export function parseFeedback(source:string) {
         const original=quotedLines(lines,n+2);
         if(lines[original.end]!=="  意见：")continue;
         const opinion=quotedLines(lines,original.end+1);
-        const position=/^  位置：(\d+)$/.exec(lines[opinion.end]??"");
-        round.annotations.push({id:Number(annotation[1]),text:original.value,opinion:opinion.value,start:position?Number(position[1]):null});
-        n=position?opinion.end:opinion.end-1;
+        const rejected=lines[opinion.end]==="  未采纳的提议：" ? quotedLines(lines,opinion.end+1) : undefined;
+        const end=rejected?.end??opinion.end;
+        const position=/^  位置：(\d+|未记录)$/.exec(lines[end]??"");
+        const start=position && position[1]!=="未记录" ? Number(position[1]) : null;
+        round.annotations.push({id:Number(annotation[1]),text:original.value,opinion:opinion.value,start,
+          ...(rejected ? {rejectedProposal:rejected.value} : {})});
+        n=position?end:end-1;
       } else if(lines[n].startsWith("- 已应用 ")) round.applied.push(lines[n].slice(2));
     }
     return round;
@@ -54,13 +58,14 @@ export function hasOpinions(r:FeedbackRound) {
 }
 const quote=(s:string)=>s.replace(/\r\n/g,"\n").split("\n").map(line=>"  > "+line).join("\n");
 
-function formatRound(r:FeedbackRound) {
+export function formatRound(r:FeedbackRound) {
   const parts=["### 第 "+r.number+" 轮意见"];
   r.answers.forEach((a,i)=>{if(a.trim())parts.push("- 问题 "+(i+1)+" 回答：\n"+quote(a));});
   if(r.extra.trim())parts.push("- 追加意见：\n"+quote(r.extra));
   for(const a of r.annotations){
     const position="\n  位置："+(a.start??"未记录");
-    parts.push("- 批注 "+a.id+"：\n  原文：\n"+quote(a.text)+"\n  意见：\n"+quote(a.opinion)+position);
+    const rejected=a.rejectedProposal===undefined?"":"\n  未采纳的提议：\n"+quote(a.rejectedProposal);
+    parts.push("- 批注 "+a.id+"：\n  原文：\n"+quote(a.text)+"\n  意见：\n"+quote(a.opinion)+rejected+position);
   }
   return parts.join("\n\n");
 }
@@ -76,7 +81,11 @@ export function currentFeedback(source:string) {
   if(!hasOpinions(current))return "";
   const parts=["第 "+current.number+" 轮意见",...questions.map((q,i)=>q+"\n回答："+(current.answers[i]||"（未回答）"))];
   if(current.extra)parts.push("追加意见："+current.extra);
-  for(const a of current.annotations)parts.push("批注 "+a.id+"：\n原文：\n"+a.text+"\n意见：\n"+a.opinion);
+  for(const a of current.annotations){
+    let note="批注 "+a.id+"：\n原文：\n"+a.text+"\n意见：\n"+a.opinion;
+    if(a.rejectedProposal!==undefined) note+="\n未采纳的提议（作者已否决这种改法，不要再给出相同或相近的修改）：\n"+(a.rejectedProposal||"（删除这段原文）");
+    parts.push(note);
+  }
   const applied=rounds.flatMap(r=>r.applied.map(line=>"第 "+r.number+" 轮："+line));
   if(applied.length)parts.push("此前已应用的修改（仅供参考）：\n"+applied.join("\n"));
   return parts.join("\n\n");

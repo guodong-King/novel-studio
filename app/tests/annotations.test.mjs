@@ -10,7 +10,7 @@ import {parseFeedback,currentFeedback} from "../src/lib/desk/feedback.ts";
 import {locateAnnotations,annotationSegments} from "../src/lib/desk/annotations.ts";
 import {saveAnswers,saveAnnotation,reviewBase,applyChanges} from "../src/lib/desk/review.ts";
 import {assembleContext} from "../src/lib/context/index.ts";
-import {applyAccepted,prepare,sendPreview} from "../src/lib/desk/preview.ts";
+import {applyDecisions,prepare,sendPreview} from "../src/lib/desk/preview.ts";
 import {channels} from "../src/lib/model/index.ts";
 import {emptyMeta,usage} from "../src/lib/model/types.ts";
 import {initialStudio} from "./fixtures/initial-studio.mjs";
@@ -86,7 +86,7 @@ test("仅有批注也能预览及确认：第十块含所有本轮批注，替�
     const v=await prepare(book,req,"claude");
     const result=await sendPreview(book,v.id,v.blocks.map(b=>b.number),"fixed");
     assert.ok(result.changeSet.items[0].at>=0);assert.ok((await base()).body.includes("木船靠岸。"));
-    await applyAccepted(book,id,v.id,[0]);
+    await applyDecisions(book,id,v.id,{accepted:[0],rework:[]});
   }finally{channels.claude=previous;}
   const applied=await base();assert.equal(parseFeedback(applied.feedback).current.number,2);
   assert.deepEqual(parseFeedback(applied.feedback).current.annotations,[]);
