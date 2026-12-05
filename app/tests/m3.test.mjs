@@ -56,7 +56,7 @@ test("两种订阅的思考深度按用途、作品、本次覆盖，并拒绝�
  assert.throws(()=>resolveModel(s,"局部修改",{},"api",{effort:"low"}),/不支持/);
  const altered=structuredClone(s);altered.思考深度.claude.局部修改="ultra";assert.throws(()=>validateSettings(altered),/不受支持/);
 });
-test("问题原文、续行、空回答、多行追加意见和分轮回读",async()=>{
+test("问题原文、续行、空回答、多行追加意见和本轮重存回读",async()=>{
  await writeText(file,original);const b=await base();
  const answers=["保留。\n\n### 第 10 轮意见\n- 追加意见：",""];
  await saveAnswers(book,id,answers,"灯色\n还要再看。",b);
@@ -65,8 +65,8 @@ test("问题原文、续行、空回答、多行追加意见和分轮回读",asy
  assert.deepEqual(history.questions,["1. 灯色呢？\n   这是第一问的续行。","2. 是否通过？"]);
  assert.deepEqual(history.rounds[0].answers,answers);assert.equal(history.rounds[0].extra,"灯色\n还要再看。");
  await saveAnswers(book,id,["","通过"],"",saved);const last=await base();
- assert.ok(last.feedback.startsWith(saved.feedback));assert.equal(parseFeedback(last.feedback).rounds.length,2);
- assert.match(currentFeedback(last.feedback),/第 2 轮意见/);assert.doesNotMatch(currentFeedback(last.feedback),/还要再看/);
+ assert.ok(last.feedback.startsWith(b.feedback));assert.equal(parseFeedback(last.feedback).rounds.length,1);
+ assert.match(currentFeedback(last.feedback),/第 1 轮意见/);assert.doesNotMatch(currentFeedback(last.feedback),/还要再看/);
  await assert.rejects(saveAnswers(book,id,answers,"",b),/发生变化/);
 });
 test("替换格式、删除、保留意见、坏格式以及空提案",()=>{
@@ -77,11 +77,10 @@ test("替换格式、删除、保留意见、坏格式以及空提案",()=>{
  }
  const no=parseReplacements("## 没有改的意见\n作者要求全部保留。");assert.equal(no.warning,"");assert.deepEqual(no.items,[]);
 });
-test("准确定位、重叠命中、选段边界和一次性替换（保留原文换行）",()=>{
+test("全文准确定位、重叠命中和一次性替换（保留原文换行）",()=>{
  const body="木门。木门。\r\n灯刚亮。\n小船靠岸。";
  assert.equal(locate(body,"木门。"),-1);assert.equal(locate(body,"没有"),-1);assert.equal(locate("哈哈哈","哈哈"),-1);
- const selection={start:body.replace(/\r\n/g,"\n").indexOf("灯刚亮。"),text:"灯刚亮。",instruction:"改灯"};
- assert.equal(locate(body,"靠岸",selection),-1);assert.equal(locate(body,"灯刚亮。",selection),selection.start);
+ assert.ok(locate(body,"靠岸")>=0);assert.ok(locate(body,"灯刚亮。")>=0);
  assert.throws(()=>applyReplacements(body,[op("灯刚亮。","甲"),op("亮。","乙")]),/重叠/);
  assert.throws(()=>applyReplacements(body,[op("木门。","甲")]),/对不上/);
  assert.equal(applyReplacements(body,[op("小船靠岸。","灯刚亮。"),op("灯刚亮。","小船靠岸。")]),"木门。木门。\r\n小船靠岸。\n灯刚亮。");
@@ -105,8 +104,7 @@ test("批准写入与状态流转；手写结果与替换旧表必须确认，�
  assert.match(approved.result,/沉淀为规则/);assert.ok((await readText(file)).includes("状态: 已通过  # 审批状态"));
  await assert.rejects(approveScene(book,id,rows,approved,true),/只有待审/);
  await assert.rejects(applyChanges(book,id,approved,[op("灯刚亮。","灯熄了。")]),/继续修改/);
- const note={start:0,text:"灯刚亮。",instruction:"改为熄灯。"};
- const changed=await applyChanges(book,id,approved,[op("灯刚亮。","灯熄了。")],note,true);assert.match(changed,/回到待审/);
+ const changed=await applyChanges(book,id,approved,[op("灯刚亮。","灯熄了。")],true);assert.match(changed,/回到待审/);
  const b=await base();assert.equal(b.result,approved.result);assert.equal(b.status,"待审");
  const old=await readText(file);await assert.rejects(approveScene(book,id,rows,b,false),/对比/);assert.equal(await readText(file),old);
  rows[0][2]="手写结论";await approveScene(book,id,rows,b,true);assert.match((await base()).result,/手写结论/);

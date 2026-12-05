@@ -7,10 +7,9 @@ import { block, type Block, type Purpose } from "./payload.ts";
 import { findSceneFile } from "../desk/scene-file.ts";
 import { requireReview, reviewBase, type ReviewBase } from "../desk/review.ts";
 import { currentFeedback } from "../desk/feedback.ts";
-import type { SelectionNote } from "../desk/proposals.ts";
 
 export interface ContextRequest {
-  purpose: Purpose; chapter: number; sceneId?: string; options?: { recent?: number; extra?: string; selection?:SelectionNote; reopen?:boolean };
+  purpose: Purpose; chapter: number; sceneId?: string; options?: { recent?: number; extra?: string; reopen?:boolean };
 }
 type Reader = { readText: typeof readText; listDir: typeof listDir };
 export function scopedReader(id: string, io: Reader = { readText, listDir }) {
@@ -82,14 +81,8 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
         block(6,"本次指令",[],"请为场景 "+req.sceneId+" 整理反馈结果表，只总结作者已经确认的结论。"));
       return {blocks,base};
     }
-    const selection=req.options?.selection;
-    let task=currentFeedback(base.feedback);
-    if(selection){
-      const body=base.body.replace(/\r\n/g,"\n");
-      if(!selection.text || !selection.instruction.trim() || !Number.isSafeInteger(selection.start) || selection.start<0 ||
-        body.slice(selection.start,selection.start+selection.text.length)!==selection.text)throw new StoreError("选段已经变化，请重新选中正文并填写意见。");
-      task="只修改下列选段内的文字。\n选中原文：\n"+selection.text+"\n作者意见：\n"+selection.instruction;
-    } else if(!task)throw new StoreError("请先保存本轮回答或追加意见。");
+    const task=currentFeedback(base.feedback);
+    if(!task)throw new StoreError("请先保存本轮回答、追加意见或批注。");
     last=block(10,"本场节拍、当前正文与修改要求",[file],"本场节拍：\n"+beat+"\n\n当前正文全文：\n"+base.body+"\n\n"+task+"\n\n请按模板提出逐条替换，不输出完整正文。");
   }
   await addFiles("本书范文库", [root + "风格/范文库.md"]);

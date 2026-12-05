@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { writing, useModelTask } from "./model-task";
 import { ContextPreview, type Preview } from "./context-preview";
@@ -10,15 +10,19 @@ import type { Purpose } from "../lib/context/payload";
 import { splitCandidate } from "../lib/desk/sections";
 import { channelNames, effortNames, effortOptions, type ChannelId } from "../lib/model/channel-info";
 
-import { ChangeList, FeedbackForm, ReportEditor, SelectableBody, type ChangeSet, type Report } from "./scene-review";
-import {parseResult,type SelectionNote} from "../lib/desk/proposals";
+import { ChangeList, FeedbackForm, ReportEditor, type ChangeSet, type Report } from "./scene-review";
+import {parseResult} from "../lib/desk/proposals";
+import { parseFeedback } from "../lib/desk/feedback";
+import { locateAnnotations, type AnnotationChange } from "../lib/desk/annotations";
+import { AnnotatedBody, AnnotationList, type AnnotationJump } from "./annotations";
 
 type Scene = Awaited<ReturnType<typeof getScene>>;
 type Index = Awaited<ReturnType<typeof deskIndex>>;
 export function WritingDesk({book,title,chapters,chapter,initial,preferred,codexModel}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId;codexModel:string}) {
   const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
   const [reopen,setReopen]=useState(false),[changes,setChanges]=useState<ChangeSet|null>(null);
-  const [report,setReport]=useState<Report|null>(null),[selection,setSelection]=useState<SelectionNote|undefined>();
+  const [report,setReport]=useState<Report|null>(null);
+  const [jump,setJump]=useState<AnnotationJump|null>(null);
   const available=effortOptions((channel||preferred) as ChannelId,model || codexModel);
   const [scene,setScene]=useState(initial), [beat,setBeat]=useState(initial?.beat ?? "");
   const [target,setTarget]=useState(chapter), [extra,setExtra]=useState("");
@@ -29,10 +33,10 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const act=(body:object)=>writing({...body,book});
   const refreshScene=async()=>{if(scene){const s:Scene=await act({action:"scene",sceneId:scene.id});setScene(s);setBeat(s.beat);}};
   const go=(ch:number,id?:string)=>router.push(desk+"?chapter="+ch+(id?"&scene="+encodeURIComponent(id):""));
-  const preview=(why:Purpose,n=3,note?:SelectionNote)=>void job.work(async()=>{
+  const preview=(why:Purpose,n=3)=>void job.work(async()=>{
     setView(await act({action:"preview",channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
-      sceneId:why==="起草节拍"?undefined:scene?.id,selection:note,reopen,extra:why==="起草节拍"?extra:"",recent:n}));
-    setSelection(note);setRecent(n);setPurpose(why);
+      sceneId:why==="起草节拍"?undefined:scene?.id,reopen,extra:why==="起草节拍"?extra:"",recent:n}));
+    setRecent(n);setPurpose(why);
   });
   const canWrite=scene && ["节拍已确认","待审"].includes(scene.status) && beat===scene.beat;
   const current=scene?.drafts.find(v=>v.name===picked);
@@ -40,11 +44,32 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const comparison=other && scene?.drafts.find(v=>v.name===other);
   const notes=scene?.notes;
   const base=scene && {body:scene.body,status:scene.status,feedback:scene.notes["反馈问题"]??"",result:scene.notes["反馈结果"]??""};
+  const feedback=useMemo(()=>parseFeedback(base?.feedback??""),[base?.feedback]);
+  const located=useMemo(()=>locateAnnotations(scene?.body??"",feedback.current.annotations),[scene?.body,feedback]);
   const editable=!!scene && (scene.status==="待审" || scene.status==="已通过"&&reopen);
   const origin=(v:Scene["drafts"][number])=>v.origin?channelNames[v.origin.channel]+" · "+v.origin.model+(v.origin.effort?" · "+effortNames[v.origin.effort]:""):"旧版 · 来源未记录";
   const next=Math.max(0,...chapters.map(c=>c.chapter))+1;
   const numbers=[...new Set([...chapters.map(c=>c.chapter),chapter,next])].sort((a,b)=>a-b);
   const here=chapters.find(c=>c.chapter===chapter);
+  function syncFeedback(source:string) {
+    setScene(prev=>prev && {...prev,notes:{...prev.notes,反馈问题:source}});
+  }
+  async function saveRoundEdit(command:object,notice:(round:number)=>string):Promise<string> {
+    let error="";
+    await job.work(async()=>{
+      try {
+        const r=await act({...command,sceneId:scene!.id,base,reopen});
+        syncFeedback(r.feedback);
+        job.setMessage(notice(r.round));
+      } catch(e) {
+        error=e instanceof Error?e.message:"本轮意见未保存。";
+        job.setMessage(error);
+      }
+    });
+    return error;
+  }
+  const persistAnnotation=(change:AnnotationChange)=>saveRoundEdit({action:"annotation",change},
+    ()=>change.kind==="delete"?"已删除批注。":"批注已保存。");
   function submit(selected:number[]) { void job.work(async()=>{
     const result=await job.generate({action:"send",book,id:view!.id,selected});
     setView(null);
@@ -63,7 +88,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
     <label>本次思考深度<select disabled={!available.length} value={effort} onChange={e=>setEffort(e.target.value)}>
       <option value="">{available.length?"按作品与用途设置":"通道不提供"}</option>{available.map(e=><option key={e} value={e}>{effortNames[e]}</option>)}</select></label></div>}
     {job.progress}{job.message && <p className="hint" role="status">{job.message}</p>}
-    {view && <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2,selection)}/>}
+    {view && <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2)}/>}
     {report && <ReportEditor report={report} busy={job.busy} cancel={()=>setReport(null)} confirm={(rows,replace)=>void job.work(async()=>{
       await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
     })}/>}
@@ -88,7 +113,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
           })}>采用这些节拍</button></>}</section>}
     </section><section className="panel stack"><h2>正文</h2>
       {scene ? <><p className="muted">当前正文 · {countBodyWords(scene.body)} 字</p>{scene.status==="已通过"&&!reopen && <button onClick={()=>{setReopen(true);job.setMessage("已开放审改；实际修改正文时将回到待审。");}}>继续修改</button>}
-        <SelectableBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} preview={note=>preview("局部修改",3,note)}/>
+        <AnnotatedBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} notes={editable?located:[]} persist={persistAnnotation} jump={jump}/>
         {changes && <ChangeList key={changes.id} proposal={changes} busy={job.busy} apply={accepted=>void job.work(async()=>{
           const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,accepted});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
         })}/>}
@@ -107,10 +132,12 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
         </> : <p className="muted">采用本章节拍并确认场景后，即可生成正文。</p>}</section>
       <aside className="panel stack"><h2>当前场景审读</h2>{["自检","与节拍的偏差"].map(k=><section key={k}><h3>{k}</h3>
         <div className="prose-text">{notes?.[k]||"暂无"}</div></section>)}
-        {scene && base && <><FeedbackForm key={scene.id+base.feedback} source={base.feedback} editable={editable} busy={job.busy} canMark={scene.status==="待审"}
-          save={(answers,extra)=>job.work(async()=>{const r=await act({action:"answers",sceneId:scene.id,base,answers,extra,reopen});await refreshScene();job.setMessage("已保存第 "+r.round+" 轮意见。");})}
+        {scene && base && <><FeedbackForm key={JSON.stringify([scene.id,feedback.original,feedback.current.number])} feedback={feedback} source={base.feedback} editable={editable} busy={job.busy} canMark={scene.status==="待审"}
+          save={(answers,extra)=>saveRoundEdit({action:"answers",answers,extra},round=>"已保存第 "+round+" 轮意见。")}
           revise={()=>preview("局部修改")} generateReport={()=>preview("反馈结果")}
-          manualReport={()=>setReport({raw:"",rows:parseResult(base.result),base})}/>
+          manualReport={()=>setReport({raw:"",rows:parseResult(base.result),base})}>
+          <AnnotationList notes={located} busy={job.busy} persist={persistAnnotation} jump={id=>setJump({id})}/>
+        </FeedbackForm>
           {base.result && <details><summary>已有反馈结果</summary><pre className="source">{base.result}</pre></details>}
           {scene.status==="已通过" && <p className="hint">记忆抽取与规则回写将在 M4 提供</p>}</>}
       </aside></div></main>;

@@ -1,5 +1,4 @@
 export interface Replacement { original:string; revised:string; reason:string }
-export interface SelectionNote { start:number; text:string; instruction:string }
 export type ResultRow = [string,string,string,string];
 export const resultHeader=["#","问题","结论","沉淀为规则"];
 
@@ -19,15 +18,13 @@ export function parseReplacements(raw:string) {
   invalid ||= !!text.slice(end).trim() || (!items.length && !note);
   return {items:invalid?[]:items,untouched,warning:invalid?"替换块格式不完整，未生成可应用的修改。":""};
 }
-export function locate(body:string,original:string,selection?:SelectionNote) {
+export function locate(body:string,original:string) {
   const text=body.replace(/\r\n/g,"\n"), needle=original.replace(/\r\n/g,"\n");
   const start=text.indexOf(needle);
   if(!needle || start<0 || text.indexOf(needle,start+1)!==-1) return -1;
-  if(selection && (text.slice(selection.start,selection.start+selection.text.length)!==selection.text ||
-    start<selection.start || start+needle.length>selection.start+selection.text.length))return -1;
   return start;
 }
-export function applyReplacements(body:string,items:Replacement[],selection?:SelectionNote) {
+export function applyReplacements(body:string,items:Replacement[]) {
   const normalized=body.replace(/\r\n/g,"\n");
   // DOM 和模型使用 LF 偏移；将位置映回原文件，不改动未选中段落的换行。
   function offset(index:number) {
@@ -36,7 +33,7 @@ export function applyReplacements(body:string,items:Replacement[],selection?:Sel
     return pos;
   }
   const spans=items.map(item=>{
-    const at=locate(normalized,item.original,selection);
+    const at=locate(normalized,item.original);
     if(at<0)throw new Error("原文对不上，无法自动替换。");
     return {at,end:at+item.original.replace(/\r\n/g,"\n").length,item};
   }).sort((a,b)=>a.at-b.at);

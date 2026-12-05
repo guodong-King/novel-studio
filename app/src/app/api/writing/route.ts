@@ -16,19 +16,24 @@ function subscriptionChoice(value:unknown) {
   throw new StoreError("请选择有效的订阅通道。");
 }
 
-import { saveAnswers, approveScene, type ReviewBase } from "../../../lib/desk/review";
-import type { ResultRow, SelectionNote } from "../../../lib/desk/proposals";
+import { saveAnswers, saveAnnotation, approveScene, type ReviewBase } from "../../../lib/desk/review";
+import type { AnnotationChange } from "../../../lib/desk/annotations";
+import type { ResultRow } from "../../../lib/desk/proposals";
 
 function readBase(input:unknown):ReviewBase {
   if(!input||typeof input!=="object")throw new StoreError("缺少审读时的原稿。");
   const b=input as Record<string,unknown>;
   return {body:inputText(b.body),feedback:inputText(b.feedback),result:inputText(b.result),status:inputText(b.status)};
 }
-function selectionInput(input:unknown):SelectionNote|undefined {
-  if(input===undefined)return undefined;
-  if(!input||typeof input!=="object")throw new StoreError("请重新选择原文。");
-  const s=input as Record<string,unknown>;
-  return {start:Number(s.start),text:inputText(s.text),instruction:inputText(s.instruction)};
+function annotationInput(input:unknown):AnnotationChange {
+  if(!input || typeof input!=="object")throw new StoreError("批注内容不完整。");
+  const a=input as Record<string,unknown>;
+  if(a.kind==="add" && typeof a.start==="number")return {kind:"add",start:a.start,text:inputText(a.text),opinion:inputText(a.opinion)};
+  if(typeof a.id==="number" && Number.isSafeInteger(a.id) && a.id>0){
+    if(a.kind==="edit")return {kind:"edit",id:a.id,opinion:inputText(a.opinion)};
+    if(a.kind==="delete")return {kind:"delete",id:a.id};
+  }
+  throw new StoreError("批注操作无效，请重新选择。");
 }
 async function action(req: Request) {
   const b = await jsonBody(req);
@@ -68,7 +73,7 @@ async function action(req: Request) {
     case "preview": {
       if (b.purpose !== "生成正文" && b.purpose !== "起草节拍" && b.purpose!=="局部修改" && b.purpose!=="反馈结果") throw new StoreError("请先选择写作任务。");
       return prepare(book,{ purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,
-        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,selection:selectionInput(b.selection),reopen:b.reopen===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")});
+        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,reopen:b.reopen===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")});
     }
     case "send": {
       if (!Array.isArray(b.selected) || !b.selected.every(n => Number.isInteger(n))) throw new StoreError("请选择要发送的资料。");
@@ -76,8 +81,9 @@ async function action(req: Request) {
     }
     case "answers": {
       if(!Array.isArray(b.answers)||!b.answers.every(a=>typeof a==="string"))throw new StoreError("回答格式不正确。");
-      return {round:await saveAnswers(book,inputText(b.sceneId),b.answers,inputText(b.extra,""),readBase(b.base),b.reopen===true)};
+      return saveAnswers(book,inputText(b.sceneId),b.answers,inputText(b.extra,""),readBase(b.base),b.reopen===true);
     }
+    case "annotation": return saveAnnotation(book,inputText(b.sceneId),annotationInput(b.change),readBase(b.base),b.reopen===true);
     case "applyChanges": {
       if(!Array.isArray(b.accepted))throw new StoreError("请选择接受的修改。");
       return applyAccepted(book,inputText(b.sceneId),inputText(b.id),b.accepted);

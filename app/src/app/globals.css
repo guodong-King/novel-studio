@@ -16,8 +16,24 @@
 .result-editor td:first-child { width:4em; }
 .result-editor td:last-child { width:5em; }
 .hint blockquote { margin:0; max-height:12em; overflow:auto; }
-.selection-note { position:fixed; z-index:5; inset:auto 1rem 1rem auto; width:min(30rem,calc(100vw - 2rem));
-  max-height:75vh; overflow:auto; padding:1rem; background:#fffef9; border:1px solid var(--rule); box-shadow:0 6px 28px #213a352e; }
+.annotated-body { position:relative; min-width:0; }
+.annotated-body > small { display:block; margin-bottom:.7rem; }
+.annotated-range { color:inherit; background:#f6eac1; border-bottom:1px solid #c59d43; cursor:pointer; }
+.annotated-range.overlap { background:#e8ca83; border-bottom-color:#9b6b1b; }
+.annotated-range:focus-visible,.annotation-link:focus-visible { outline:2px solid #735214; outline-offset:2px; }
+.annotated-range[data-badge]::after { content:attr(data-badge); user-select:none; vertical-align:super; font:600 .68em/1 sans-serif;
+  color:#674a17; margin-inline:.1em; }
+.annotation-card.panel { position:absolute; z-index:5; width:min(25rem,100%); max-height:55vh; overflow:auto; padding:14px;
+  box-shadow:0 5px 22px #213a352e; }
+.annotation-card h4,.annotation-list h4 { margin:0; }
+.annotation-card blockquote,.annotation-item blockquote { margin:.5rem 0; border-left:2px solid var(--rule); padding-left:.7rem;
+  color:var(--muted); max-height:6em; overflow:auto; }
+.annotation-heading { display:flex; justify-content:space-between; align-items:center; }
+.annotation-item { padding-block:10px; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; }
+.annotation-item p { margin:.4em 0; }
+.annotation-item .actions,.annotation-card .actions { margin:6px 0 0; }
+.annotation-item button,.annotation-card button { padding:5px 10px; }
+button.annotation-link { border:0; padding:0; background:transparent; text-align:left; text-decoration:underline; color:#375c44; }
 .stack, .settings-form { display: grid; gap: 16px; align-content: start; }
 .stack > *, .desk-grid > *, .compare > *, .settings-row > * { min-width: 0; }
 .desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, .85fr); gap: 14px; align-items: start; }

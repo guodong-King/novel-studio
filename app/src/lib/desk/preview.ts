@@ -46,7 +46,7 @@ export function sendPreview(book: string, id: string, selected: number[], jobId:
       const parsed=parseReplacements(r.text);
       p.edits=parsed.items;
       return {...r, changeSet:{id,raw:r.text,warning:parsed.warning,untouched:parsed.untouched,
-        items:parsed.items.map(item=>({...item,at:locate(p.base!.body,item.original,p.req.options?.selection)}))}};
+        items:parsed.items.map(item=>({...item,at:locate(p.base!.body,item.original)}))}};
     }
     previews.delete(id);
     if(purpose==="反馈结果")return {...r,report:{raw:r.text,rows:parseResult(r.text),base:p.base}};
@@ -61,7 +61,7 @@ export async function applyAccepted(book:string,sceneId:string,id:string,indexes
     throw new StoreError("修改提案已失效，请重新生成。");
   if(!indexes.length || new Set(indexes).size!==indexes.length || !indexes.every(i=>Number.isInteger(i)&&i>=0&&i<p.edits!.length))
     throw new StoreError("请逐条选择要接受的修改。");
-  const message=await applyChanges(book,sceneId,p.base,indexes.map(i=>p.edits![i]),p.req.options?.selection,p.req.options?.reopen);
+  const message=await applyChanges(book,sceneId,p.base,indexes.map(i=>p.edits![i]),p.req.options?.reopen);
   previews.delete(id);
   return {message};
 }

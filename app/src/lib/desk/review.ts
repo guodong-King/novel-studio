@@ -1,7 +1,8 @@
+import type { AnnotationChange } from "./annotations.ts";
 import { isScalar } from "yaml";
 import { findScene, edit } from "./index.ts";
-import { parseFeedback, formatRound } from "./feedback.ts";
-import { applyReplacements, resultMarkdown, type SelectionNote, type Replacement, type ResultRow } from "./proposals.ts";
+import { parseFeedback, hasOpinions, writeCurrentRound, type FeedbackRound } from "./feedback.ts";
+import { applyReplacements, resultMarkdown, type Replacement, type ResultRow } from "./proposals.ts";
 import { reviewSections, splitFrontMatter } from "../word-count.ts";
 import { sceneParts } from "./format.ts";
 import { writeText } from "../store/index.ts";
@@ -54,30 +55,57 @@ function appendNote(src:string,previous:string,addition:string) {
   return region(src,"反馈问题",(previous?previous+nl+nl:"")+addition.replace(/\r?\n/g,nl));
 }
 
-export function saveAnswers(book:string,id:string,answers:string[],extra:string,expected:ReviewBase,reopen=false) {
+function updateOpenRound(book:string,id:string,expected:ReviewBase,reopen:boolean,update:(round:FeedbackRound,body:string)=>void) {
   return edit(async()=>{
     const scene=await findScene(book,id),base=reviewBase(scene);
-    requireReview(base.status,reopen);checkBase(base,expected);
-    const feedback=parseFeedback(base.feedback);
-    if(answers.length!==feedback.questions.length || (!answers.some(a=>a.trim())&&!extra.trim()))throw new StoreError("请填写本轮回答或追加意见。");
-    const number=(feedback.rounds.at(-1)?.number??0)+1;
-    await writeText(scene.file,appendNote(scene.source,base.feedback,formatRound(number,answers,extra)),{content:scene.source});
-    return number;
+    requireReview(base.status,reopen);
+    checkBase(base,expected);
+    const {current,openStart}=parseFeedback(base.feedback);
+    update(current,base.body.replace(/\r\n/g,"\n"));
+    if(!hasOpinions(current) && openStart===undefined)throw new StoreError("请填写回答、追加意见或批注。");
+    const nl=scene.source.includes("\r\n")?"\r\n":"\n";
+    const feedback=writeCurrentRound(base.feedback,current,openStart,nl);
+    await writeText(scene.file,region(scene.source,"反馈问题",feedback),{content:scene.source});
+    return {round:current.number,feedback:feedback.trim()};
   });
 }
-export function applyChanges(book:string,id:string,expected:ReviewBase,items:Replacement[],selection?:SelectionNote,reopen=false) {
+
+export function saveAnswers(book:string,id:string,answers:string[],extra:string,expected:ReviewBase,reopen=false) {
+  return updateOpenRound(book,id,expected,reopen,round=>{
+    if(answers.length!==round.answers.length)throw new StoreError("问题已变化，请刷新后再保存。");
+    round.answers=answers;
+    round.extra=extra;
+  });
+}
+export function saveAnnotation(book:string,id:string,change:AnnotationChange,expected:ReviewBase,reopen=false) {
+  return updateOpenRound(book,id,expected,reopen,(round,body)=>{
+    if(change.kind!=="delete" && !change.opinion.trim())throw new StoreError("请填写批注意见。");
+    if(change.kind==="add"){
+      const text=change.text.replace(/\r\n/g,"\n");
+      if(!text.trim() || !Number.isSafeInteger(change.start) || change.start<0 || !body.startsWith(text,change.start))
+        throw new StoreError("选中的原文已变化，请重新选择。");
+      round.annotations.push({id:Math.max(0,...round.annotations.map(a=>a.id))+1,start:change.start,text,opinion:change.opinion});
+    } else {
+      const index=round.annotations.findIndex(a=>a.id===change.id);
+      if(index<0)throw new StoreError("本轮没有这条批注，请刷新后再试。");
+      if(change.kind==="delete")round.annotations.splice(index,1);
+      else round.annotations[index].opinion=change.opinion;
+    }
+  });
+}
+export function applyChanges(book:string,id:string,expected:ReviewBase,items:Replacement[],reopen=false) {
   return edit(async()=>{
     const scene=await findScene(book,id),base=reviewBase(scene);
     requireReview(base.status,reopen);checkBase(base,expected);
     if(!items.length)throw new StoreError("请先接受至少一处修改。");
     let body:string;
-    try { body=applyReplacements(base.body,items,selection); } catch(e){throw new StoreError((e as Error).message);}
+    try { body=applyReplacements(base.body,items); } catch(e){throw new StoreError((e as Error).message);}
     if(body===base.body)throw new StoreError("所选提案没有改变正文，未写入。");
     const excerpt=(s:string)=>{const line=Array.from(s.replace(/\s+/g," ").trim());return line.length>48?line.slice(0,48).join("")+"…":line.join("");};
     const summary=items.map(p=>"“"+excerpt(p.original)+"” → "+(p.revised?"“"+excerpt(p.revised)+"”":"删除")+"（"+p.reason.replace(/\s+/g," ").trim()+"）").join("；");
     let record="- 已应用 "+items.length+" 处修改："+summary;
-    const rounds=parseFeedback(base.feedback).rounds;
-    if(selection || !rounds.length) record=formatRound((rounds.at(-1)?.number??0)+1,[],selection?"选段修改："+selection.instruction:"")+"\n\n"+record;
+    const {current,openStart}=parseFeedback(base.feedback);
+    if(openStart===undefined) record="### 第 "+current.number+" 轮意见\n\n"+record;
     let src=appendNote(scene.source,base.feedback,record);
     src=region(src,"正文",body);
     if(base.status==="已通过")src=statusIn(src,"待审");

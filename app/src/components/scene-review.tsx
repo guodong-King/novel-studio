@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { diffChars } from "diff";
-import { parseFeedback } from "../lib/desk/feedback";
-import { resultHeader,resultMarkdown,type ResultRow,type Replacement,type SelectionNote } from "../lib/desk/proposals";
+import { hasOpinions, type parseFeedback } from "../lib/desk/feedback";
+import { resultHeader,resultMarkdown,type ResultRow,type Replacement } from "../lib/desk/proposals";
 import type { ReviewBase } from "../lib/desk/review";
 
 export type ChangeSet = {id:string;raw:string;warning:string;untouched:string;items:(Replacement & {at:number})[]};
@@ -20,7 +20,7 @@ export function ChangeList({proposal,busy,apply}:{proposal:ChangeSet;busy:boolea
     <details open={!!proposal.warning}><summary>模型完整原文</summary><pre className="source">{proposal.raw}</pre></details>
     {proposal.items.length>0 && <button disabled={busy} onClick={()=>set(Object.fromEntries(proposal.items.map((p,i)=>[i,p.at>=0?"接受":"拒绝"])))}>全部接受可定位的</button>}
     {proposal.items.map((p,i)=><section key={i} className="review-item"><h4>第 {i+1} 处 · {choices[i]??"待决定"}</h4>
-      {p.at<0 && <><p className="notice">原文对不上，无法自动替换（也可能超出选段）。</p>
+      {p.at<0 && <><p className="notice">原文对不上，无法自动替换。</p>
         <details><summary>查看可手动复制的新文</summary><textarea aria-label="可手动复制的新文" readOnly value={p.revised} onFocus={e=>e.target.select()}/></details></>}
       <TextDifference before={p.original} after={p.revised}/><p>{p.reason}</p><div className="actions">
         <button disabled={busy||p.at<0} onClick={()=>set({...choices,[i]:"接受"})}>接受</button><button disabled={busy} onClick={()=>set({...choices,[i]:"拒绝"})}>拒绝</button></div>
@@ -30,37 +30,25 @@ export function ChangeList({proposal,busy,apply}:{proposal:ChangeSet;busy:boolea
   </section>;
 }
 
-export function SelectableBody({body,enabled,busy,preview}:{body:string;enabled:boolean;busy:boolean;preview:(note:SelectionNote)=>void}) {
-  const [selection,set]=useState<{start:number;text:string}|null>(null),[instruction,setInstruction]=useState("");
-  const text=body.replace(/\r\n/g,"\n");
-  function capture(el:HTMLElement){
-    if(!enabled)return;
-    const sel=window.getSelection();if(!sel?.rangeCount||sel.isCollapsed)return;
-    const range=sel.getRangeAt(0);
-    if(!el.contains(range.startContainer)||!el.contains(range.endContainer))return;
-    const prefix=range.cloneRange();prefix.selectNodeContents(el);prefix.setEnd(range.startContainer,range.startOffset);
-    const selected=range.toString();if(selected.trim()){set({start:prefix.toString().length,text:selected});setInstruction("");}
-  }
-  return <>{enabled&&<small className="muted">选中正文中的文字，可以只修改那一段。</small>}
-    <article className="prose-text" tabIndex={enabled?0:undefined} onPointerUp={e=>capture(e.currentTarget)} onKeyUp={e=>capture(e.currentTarget)}>{text||"还没有选定正文。"}</article>
-    {selection && enabled && <section className="hint stack selection-note" role="dialog" aria-label="选段修改" onKeyDown={e=>{if(e.key==="Escape")set(null);}}><h4>选段修改</h4><blockquote className="prose-text">{selection.text}</blockquote>
-      <label>对这段的修改意见<textarea value={instruction} onChange={e=>setInstruction(e.target.value)}/></label><div className="actions">
-        <button disabled={busy||!instruction.trim()} onClick={()=>{preview({...selection,instruction});set(null);}}>预览选段修改</button><button onClick={()=>set(null)}>取消选段</button></div></section>}</>;
-}
-
-export function FeedbackForm({source,editable,busy,save,revise,generateReport,manualReport,canMark}:{source:string;editable:boolean;busy:boolean;canMark:boolean;
-  save:(answers:string[],extra:string)=>Promise<void>;revise:()=>void;generateReport:()=>void;manualReport:()=>void}) {
-  const {questions,rounds}=parseFeedback(source);
-  const [answers,setAnswers]=useState(()=>questions.map(()=>"")),[extra,setExtra]=useState("");
-  const dirty=answers.some(a=>a.trim())||!!extra.trim();
+export function FeedbackForm({feedback,source,editable,busy,save,revise,generateReport,manualReport,canMark,children}:{feedback:ReturnType<typeof parseFeedback>;source:string;children:ReactNode;editable:boolean;busy:boolean;canMark:boolean;
+  save:(answers:string[],extra:string)=>Promise<string>;revise:()=>void;generateReport:()=>void;manualReport:()=>void}) {
+  const {questions,rounds,current}=feedback;
+  // 批注写入只更新磁盘基线；未提交的表单独立保留，直到作者显式保存成功。
+  const [draft,setDraft]=useState<{answers:string[];extra:string}|null>(null);
+  const {answers,extra}=draft??current;
+  const dirty=answers.some((a,i)=>a!==current.answers[i]) || extra!==current.extra;
   const [confirming,setConfirming]=useState(false);
   return <section className="stack"><h3>反馈问题</h3>
     {editable ? <>{questions.map((q,i)=><label key={i} className="prose-text">{q}
-      <textarea rows={2} aria-label={"第 "+(i+1)+" 题回答"} value={answers[i]??""} onChange={e=>setAnswers(questions.map((_,n)=>n===i?e.target.value:answers[n]??""))}/></label>)}
-      <label>追加意见<textarea value={extra} onChange={e=>setExtra(e.target.value)} rows={3}/></label>
-      <button disabled={busy||!dirty} onClick={()=>void save(answers,extra)}>保存第 {(rounds.at(-1)?.number??0)+1} 轮意见</button>
+      <textarea rows={2} aria-label={"第 "+(i+1)+" 题回答"} value={answers[i]??""} onChange={e=>setDraft({answers:questions.map((_,n)=>n===i?e.target.value:answers[n]??""),extra})}/></label>)}
+      <label>追加意见<textarea aria-label="追加意见" value={extra} onChange={e=>setDraft({answers,extra:e.target.value})} rows={3}/></label>
+      <button disabled={busy||!dirty} onClick={async()=>{
+        const error=await save(answers,extra);
+        if(!error)setDraft(latest=>latest===draft?null:latest);
+      }}>保存第 {current.number} 轮意见</button>
+      {children}
       {rounds.length>0 && <details><summary>查看已保存的回答与修改记录（{rounds.length} 轮）</summary><pre className="source">{source}</pre></details>}
-      <button disabled={busy||dirty||!rounds.length} onClick={revise}>根据反馈修改</button>
+      <button disabled={busy||dirty||!hasOpinions(current)} onClick={revise}>根据反馈修改</button>
       {dirty && <small className="muted">保存本轮意见后，可以生成修改提案或标记通过。</small>}
       {canMark && (!confirming || dirty) && <button className="primary" disabled={busy||dirty} onClick={()=>setConfirming(true)}>标记通过</button>}
       {canMark && confirming && !dirty && <section className="confirmation stack"><strong>确定这场可以通过？</strong>
