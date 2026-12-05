@@ -7,12 +7,14 @@ import { codexTestModel, codexWritingModel, purposeDefaults, effortPurpose, effo
 import { defaultWritingHome, writingHomePath } from "../store/codex-home.ts";
 
 export interface Settings {
-  通道: typeof channelNames[ChannelId]; 正文模型: string; 节拍模型: string; 抽取模型: string;
+  通道: typeof channelNames[ChannelId]; 正文模型: string; 节拍模型: string; 抽取模型: string; Codex抽取型号:string;
+  用途型号:Record<"claude"|"codex",{规则回写:string;按章审校:string}>;
   Codex型号: string; 思考深度:Record<"claude"|"codex",EffortSettings>; Codex超时秒: number; Codex专用目录: string;
   上下文窗口: Record<string, number>; 生成超时秒: number; 测试超时秒: number;
 }
 export const defaults: Settings = {
-  通道: "Claude 订阅", 正文模型: "opus", 节拍模型: "opus", 抽取模型: "sonnet",
+  通道: "Claude 订阅", 正文模型: "opus", 节拍模型: "opus", 抽取模型: "sonnet", Codex抽取型号:codexTestModel,
+  用途型号:{claude:{规则回写:"",按章审校:""},codex:{规则回写:"",按章审校:""}},
   Codex型号: codexWritingModel, 思考深度:{claude:{...purposeDefaults},codex:{...purposeDefaults}}, Codex超时秒: 600, Codex专用目录: defaultWritingHome(),
   上下文窗口: { opus: 1000000, sonnet: 1000000, haiku: 200000, [codexWritingModel]:272000, [codexTestModel]:272000 }, 生成超时秒: 600, 测试超时秒: 60,
 };
@@ -20,11 +22,18 @@ const file = "_shared/模型设置.yaml";
 function validModel(m: unknown) { return typeof m === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:[\]-]{0,127}$/.test(m); }
 export function validateSettings(data: Settings): Settings {
   if (!data || !Object.values(channelNames).includes(data.通道)) throw new StoreError("请重新选择模型通道。");
-  if (![data.正文模型, data.节拍模型, data.抽取模型,data.Codex型号].every(validModel)) throw new StoreError("请填写有效的型号名称。");
+  if (![data.正文模型, data.节拍模型, data.抽取模型,data.Codex型号,data.Codex抽取型号].every(validModel)) throw new StoreError("请填写有效的型号名称。");
+  const purposeModels=structuredClone(defaults.用途型号);
+  for(const ch of ["claude","codex"] as const)for(const purpose of ["规则回写","按章审校"] as const){
+    const value=data.用途型号?.[ch]?.[purpose]??"";
+    if(value!==""&&!validModel(value))throw new StoreError("请填写有效的"+purpose+"型号，或留空沿用默认。");
+    purposeModels[ch][purpose]=value;
+  }
   const depths=Object.fromEntries((["claude","codex"] as const).map(ch=>{
     const levels={...purposeDefaults,...data.思考深度?.[ch]};
     for(const key of Object.keys(purposeDefaults) as (keyof EffortSettings)[]){
-      const model=ch==="codex"?(key==="测试"?codexTestModel:data.Codex型号):data.正文模型;
+      const override=(key==="规则回写"||key==="按章审校")?purposeModels[ch][key]:"";
+      const model=override || (ch==="codex"?(key==="测试"?codexTestModel:["抽取","规则回写"].includes(key)?data.Codex抽取型号:data.Codex型号):data.正文模型);
       if(!effortOptions(ch,model).includes(levels[key])) throw new StoreError(channelNames[ch]+"的"+key+"思考深度不受支持。");
     }
     return [ch,levels];
@@ -37,7 +46,7 @@ export function validateSettings(data: Settings): Settings {
   const { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex超时秒 } = data;
   const directory = data.Codex专用目录 ?? defaultWritingHome();
   if (typeof directory !== "string") throw new StoreError("写作专用目录应为文件夹的完整路径。");
-  return { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
+  return { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex抽取型号:data.Codex抽取型号, 用途型号:purposeModels, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
 }
 export async function readSettings() {
   let source;
@@ -64,9 +73,11 @@ export function resolveModel(s: Settings, purpose: string, book: Record<string,u
   const preferred=preferredChannel(s,book);
   const channel = override ?? preferred;
   const test = purpose === "测试调用" || purpose === "隔离自检";
-  const bookModel = !test && channel === preferred && book.写作型号;
-  const model = options.model || (bookModel ? String(bookModel) : channel === "codex" ? (test ? codexTestModel : s.Codex型号) :
-    test ? "sonnet" : purpose === "起草节拍" ? s.节拍模型 : effortPurpose(purpose)==="抽取" ? s.抽取模型 : s.正文模型);
+  const extraction=["抽取","规则回写"].includes(effortPurpose(purpose));
+  const bookModel = !test && !extraction && channel === preferred && book.写作型号;
+  const purposeModel=(purpose==="规则回写"||purpose==="按章审校") && (channel==="claude"||channel==="codex") && s.用途型号[channel][purpose];
+  const model = options.model || (bookModel ? String(bookModel) : "") || purposeModel || (channel === "codex" ? (test ? codexTestModel : extraction ? s.Codex抽取型号 : s.Codex型号) :
+    test ? "sonnet" : purpose === "起草节拍" ? s.节拍模型 : extraction ? s.抽取模型 : s.正文模型);
   if (!validModel(model)) throw new StoreError("作品设置中的型号名称不正确。");
   const seconds = test ? s.测试超时秒 : channel === "codex" ? s.Codex超时秒 : s.生成超时秒;
   const key=effortPurpose(purpose);

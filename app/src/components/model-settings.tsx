@@ -39,11 +39,14 @@ export function ModelSettings({initial}:{initial:Settings}) {
         onChange={e=>change("Codex超时秒",Number(e.target.value))}/></label><label>该型号可容纳的资料量（估算 token）
         <input type="number" min="1" required value={s.上下文窗口[s.Codex型号]??200000}
           onChange={e=>change("上下文窗口",{...s.上下文窗口,[s.Codex型号]:Number(e.target.value)})}/></label></div>
+      <label>Codex 抽取与规则回写型号<input required list="codex-models" value={s.Codex抽取型号} onChange={e=>change("Codex抽取型号",e.target.value)}/></label>
+      <p className="muted">记忆抽取、规则回写使用抽取型号；按章审校使用正文型号。</p>
+      <details><summary>单独指定规则回写或按章审校的型号</summary>{(["规则回写","按章审校"] as const).map(k=><div key={k} className="settings-row">{(["claude","codex"] as const).map(ch=><label key={ch}>{channelNames[ch]} · {k}<input list={ch==="codex"?"codex-models":"models"} value={s.用途型号[ch][k]} placeholder={k==="规则回写"?"沿用抽取型号":"沿用正文型号"} onChange={e=>change("用途型号",{...s.用途型号,[ch]:{...s.用途型号[ch],[k]:e.target.value}})}/></label>)}</div>)}</details>
       <h3>按用途选择思考深度</h3>
       {(Object.keys(s.思考深度.claude) as (keyof EffortSettings)[]).map(key=><div className="settings-row" key={key}>
         {(["claude","codex"] as const).map(ch=><label key={ch}>{channelNames[ch]} · {key}<select value={s.思考深度[ch][key]}
           onChange={e=>change("思考深度",{...s.思考深度,[ch]:{...s.思考深度[ch],[key]:e.target.value as Effort}})}>
-          {effortOptions(ch,ch==="codex"?(key==="测试"?codexTestModel:s.Codex型号):s.正文模型).map(v=><option key={v} value={v}>{effortNames[v]}</option>)}
+          {effortOptions(ch,((key==="规则回写"||key==="按章审校")&&s.用途型号[ch][key]) || (ch==="codex"?(key==="测试"?codexTestModel:["抽取","规则回写"].includes(key)?s.Codex抽取型号:s.Codex型号):s.正文模型)).map(v=><option key={v} value={v}>{effortNames[v]}</option>)}
         </select></label>)}</div>)}
       <div className="actions"><button className="primary" disabled={job.busy}>保存设置</button>
         <button type="button" disabled={job.busy} onClick={()=>void job.work(()=>testChannel())}>测试调用（已保存的通道）</button>

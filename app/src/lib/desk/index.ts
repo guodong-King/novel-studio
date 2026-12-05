@@ -17,7 +17,8 @@ async function draftOrigin(file:string):Promise<DraftOrigin|null> {
 import { beatInfo, editBeatSource, emptyScene, positive, sceneContent, sceneNumber, sceneParts, splitCandidate, type BeatDraft } from "./format.ts";
 
 export async function deskIndex(book: string) {
-  return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ chapter: c.number, title: c.title,
+  return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ chapter: c.number, title: c.title, reviewed:!!c.reviewed,
+    missing:(c.declared??[]).filter(id=>!c.scenes.some(s=>s.number===id)),
     scenes: c.scenes.map(s => ({ id: s.number, title: s.title, status: s.status, file: s.file })) })));
 }
 export async function findScene(book:string,id:string) {
@@ -41,7 +42,7 @@ export async function getScene(book: string, id: string) {
     return {name,text:await readData(file),origin:await draftOrigin(file)};
   }));
   return { id, source:scene.source, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
-    body: scene.body, notes: scene.notes, drafts };
+    extracted:String(scene.doc.get("记忆抽取")??""), body: scene.body, notes: scene.notes, drafts };
 }
 export async function requireConfirmed(book: string, id: string) {
   const scene = await findScene(book,id);

@@ -9,6 +9,10 @@ import { randomUUID } from "node:crypto";
 import { getScene, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
 import { prepare, sendPreview, applyDecisions } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
+import { preparePost,sendPost,checkPost,commitPost,previewAnnotation } from "../../../lib/postwrite/workflow";
+import { postPurposes,type PostPurpose,type AuditRow } from "../../../lib/postwrite/formats";
+import type { Decisions } from "../../../lib/postwrite/plan";
+import { writeBatch } from "../../../lib/store";
 
 function subscriptionChoice(value:unknown) {
   if(value===undefined || value==="") return undefined;
@@ -71,6 +75,28 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "postPreview":{
+      const purpose=inputText(b.purpose) as PostPurpose;
+      if(!postPurposes.includes(purpose))throw new StoreError("请选择定稿后的操作。");
+      const revise=b.revise as Parameters<typeof preparePost>[4];
+      return preparePost(book,{purpose,chapter:positive(b.chapter),sceneId:b.sceneId?inputText(b.sceneId):undefined},
+        subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")},revise);
+    }
+    case "postSend":{
+      if(!Array.isArray(b.selected)||!b.selected.every(Number.isInteger))throw new StoreError("请选择发送资料。");
+      return sendPost(book,inputText(b.id),b.selected,jobId(),req.signal);
+    }
+    case "postCheck":return checkPost(book,inputText(b.id),b.decisions as Decisions);
+    case "postCommit":await commitPost(book,inputText(b.id),inputText(b.token));return {};
+    case "auditAnnotation":{
+      const row=b.row as AuditRow;
+      if(!row || ![row.位置,row.问题,row.修改方向].every(v=>typeof v==="string"&&v.trim()))throw new StoreError("请核对位置、问题和修改方向。");
+      const {file,before,after,...info}=await previewAnnotation(book,positive(b.chapter),row);
+      if(b.confirmed===true){
+        await writeBatch([{file,before:inputText(b.expected),after}]);return {number:info.number};
+      }
+      return {...info,expected:before,file};
+    }
     case "preview": {
       if (b.purpose !== "生成正文" && b.purpose !== "起草节拍" && b.purpose!=="局部修改" && b.purpose!=="反馈结果") throw new StoreError("请先选择写作任务。");
       return prepare(book,{ purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,

@@ -94,6 +94,19 @@ export function saveAnswers(book:string,id:string,answers:string[],extra:string,
     round.extra=extra;
   });
 }
+
+export function chapterAnnotation(source:string,excerpt:string,opinion:string){
+  const base=reviewBase(sceneParts(source));
+  requireReview(base.status,true);
+  const at=locate(base.body,excerpt);
+  if(at<0)throw new StoreError("引用的原文找不到或不唯一，请到场景中手动批注。");
+  const nl=source.includes("\r\n")?"\r\n":"\n";
+  const {text,current,openStart}=feedbackForEdit(base,nl);
+  const number=current.number+(openStart===undefined?0:1);
+  const round=formatRound({number,answers:[],extra:"",applied:[],startedAfterApproval:base.status==="已通过",
+    annotations:[{id:1,start:at,text:excerpt,opinion}]});
+  return {source:appendNote(source,text,round),number};
+}
 export function saveAnnotation(book:string,id:string,change:AnnotationChange,expected:ReviewBase,reopen=false) {
   return updateOpenRound(book,id,expected,reopen,(round,body)=>{
     if(change.kind!=="delete" && !change.opinion.trim())throw new StoreError("请填写批注意见。");

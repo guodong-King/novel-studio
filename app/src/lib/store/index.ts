@@ -99,6 +99,7 @@ export async function saveVersionedFile(target: string, dir: string, content: st
   }
   try {
     await atomicWrite(target, content);
+    return savedVersion;
   } catch (error) {
     if (savedVersion) await unlink(savedVersion);
     throw error;
@@ -106,8 +107,9 @@ export async function saveVersionedFile(target: string, dir: string, content: st
 }
 
 export function writeText(relPath: string, content: string, expected?: string | {content:string}) {
-  const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () =>
-    saveVersionedFile(await studioPath(relPath, true), await historyDir(relPath), content, expected)));
+  const save = pending.then(() => withMessage("保存失败，请检查剩余空间和文件是否被其他程序占用。", async () => {
+    await saveVersionedFile(await studioPath(relPath, true), await historyDir(relPath), content, expected);
+  }));
   pending = save.catch(() => {});
   return save;
 }
@@ -115,6 +117,35 @@ export function writeText(relPath: string, content: string, expected?: string | 
 export async function restoreHistory(relPath: string, versionId: string, expected?: string) {
   await studioPath(relPath, true);
   await writeText(relPath, await readHistory(relPath, versionId), expected);
+}
+
+export type FileChange = {file:string; before:string; after:string};
+// 预览持有文件原文。共用单文件保存队列，先核对整批（含只读条件），再逐文件原子发布。
+export function writeBatch(changes:FileChange[]) {
+  const save=pending.then(()=>withMessage("未能保存这批更改，请刷新后核对。",async()=>{
+    const files=[];
+    for(const change of changes){
+      const target=await studioPath(change.file,change.before!==change.after);
+      const current=await readFile(target,"utf8").catch(e=>{if(!hasCode(e,"ENOENT"))throw e;});
+      if(current!==change.before)throw new StoreError("文件已变化，请刷新并重新预览；本批未写入："+change.file);
+      if(change.before!==change.after)files.push({...change,target,dir:await historyDir(change.file)});
+    }
+    const written:{target:string;after:string;before:string;version?:string}[]=[];
+    try {
+      for(const f of files){
+        const version=await saveVersionedFile(f.target,f.dir,f.after,{content:f.before});
+        written.push({...f,version});
+      }
+    }catch(e){
+      for(const f of written.reverse())if(await readFile(f.target,"utf8")===f.after){
+        await atomicWrite(f.target,f.before);
+        if(f.version)await unlink(f.version);
+      }
+      throw e;
+    }
+  }));
+  pending=save.catch(()=>{});
+  return save;
 }
 
 export function archiveVersion(relPath: string, content: string) {

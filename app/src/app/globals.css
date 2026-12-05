@@ -48,6 +48,12 @@ select { font: inherit; border: 1px solid #aebbad; background: white; border-rad
 .stack .source, .log-field .source { max-height: 65vh; overflow: auto; }
 .hint { padding: 10px 14px; overflow-wrap: anywhere; }
 .table-scroll { overflow-x: auto; }
+.ledger-scroll { overflow-x:auto; }
+.ledger-scroll table { border-collapse:collapse; width:100%; }
+.ledger-scroll th,.ledger-scroll td { text-align:left; vertical-align:top; border-bottom:1px solid var(--rule); padding:8px 10px; }
+.ledger-scroll th { white-space:nowrap; }
+.post-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr)); gap:10px; }
+.post-fields textarea { width:100%; }
 .logs table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 .logs th,.logs td { text-align: left; padding: 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
 .actions .primary, button.primary { background: #294c40; color: white; }

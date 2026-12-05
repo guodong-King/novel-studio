@@ -54,6 +54,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const next=Math.max(0,...chapters.map(c=>c.chapter))+1;
   const numbers=[...new Set([...chapters.map(c=>c.chapter),chapter,next])].sort((a,b)=>a-b);
   const here=chapters.find(c=>c.chapter===chapter);
+  const pending=[...(here?.missing??[]),...(here?.scenes??[]).filter(s=>(s.id===scene?.id?scene.status:s.status)!=="已通过").map(s=>s.id)];
+  const post=(purpose:string)=>"/books/"+book+"/post?purpose="+encodeURIComponent(purpose)+"&chapter="+chapter+"&scene="+encodeURIComponent(scene?.id??"");
   function persistBeat(confirm=false) {
     if (!scene) return;
     void job.work(async()=>{
@@ -111,6 +113,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
           <small className="muted">只更新节拍，正文和审改进度不变</small></> : <small className="muted">点“继续修改”后可编辑节拍。</small>) :
           <div className="actions">{[false,true].map(confirm=><button key={String(confirm)} disabled={job.busy || !beat.trim()}
             onClick={()=>persistBeat(confirm)}>{confirm?"确认节拍":"保存节拍草案"}</button>)}</div>}</>}
+      {pending.length>0 && <small className="muted">按章审校还需通过：{pending.join("、")}</small>}
+      {!!here?.scenes.length && (!pending.length||here.reviewed) && <a className="button" href={post("按章审校")}>{pending.length?"查看上次审校":"按章审校"}</a>}
       <label>要起草的章号<input type="number" min={1} value={target||""} onChange={e=>setTarget(Number(e.target.value))}/></label>
       <label>本章附加要求（选填）<textarea rows={3} value={extra} onChange={e=>setExtra(e.target.value)}/></label>
       <button disabled={job.busy||target<1} onClick={()=>preview("起草节拍")}>起草本章节拍</button>
@@ -149,7 +153,9 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
           <AnnotationList notes={located} busy={job.busy} persist={persistAnnotation} jump={id=>setJump({id})}/>
         </FeedbackForm>
           {base.result && <details><summary>已有反馈结果</summary><pre className="source">{base.result}</pre></details>}
-          {scene.status==="已通过" && <p className="hint">记忆抽取与规则回写将在 M4 提供</p>}</>}
+          {scene.status==="已通过" && <div className="stack"><p className="hint">{scene.extracted?"本场已于 "+scene.extracted+" 写入过台账，再次抽取可能产生重复。":"下一步：抽取记忆。"}</p>
+            <a className="button" href={post("记忆抽取")}>抽取记忆</a>
+            {parseResult(base.result).some(r=>r[3].trim() && !/^[-—–－]+$/.test(r[3].trim()))&&<a className="button" href={post("规则回写")}>规则回写</a>}</div>}</>}
       </aside></div></main>;
 }
 

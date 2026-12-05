@@ -30,7 +30,7 @@ export function volumeHeading(number: number, title: string) {
 }
 
 interface Scene { file: string; number: string; title: string; status: string; words: number; body: string }
-interface Chapter { number: number; title: string; scenes: Scene[] }
+interface Chapter { number: number; title: string; scenes: Scene[]; declared?:string[]; reviewed?:boolean }
 interface Volume { heading: string; chapters: Chapter[] }
 
 function checkedMetadata(source: string, file: string) {
@@ -56,7 +56,8 @@ export async function manuscript(id: string): Promise<Volume[]> {
     const chapters = new Map<number, Chapter>();
     if (index?.章节 != null && !Array.isArray(index.章节)) throw new StoreError("章节目录的格式有误，请检查「" + folder + "/_章节.yaml」。");
     for (const row of index?.章节 ?? []) {
-      if (row && Number.isSafeInteger(Number(row.章))) chapters.set(Number(row.章), { number: Number(row.章), title: label(row.章名), scenes: [] });
+      if (row && Number.isSafeInteger(Number(row.章))) chapters.set(Number(row.章), { number: Number(row.章), title: label(row.章名), scenes: [],
+        declared:Array.isArray(row.场景)?row.场景.map(String):[], reviewed:!!row.按章审校 });
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }))) {
       const match = /^(\d+)-(\d+)(?:_(.*))?\.md$/i.exec(entry.name);

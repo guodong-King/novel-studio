@@ -49,7 +49,7 @@ export function applyReplacements(body:string,items:Replacement[]) {
   return out+body.slice(cursor);
 }
 
-function cells(line:string) {
+export function cells(line:string) {
   const s=line.trim();
   if(!s.startsWith("|")||!s.endsWith("|"))return [];
   const out:string[]=[];let cell="";

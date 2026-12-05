@@ -1,0 +1,116 @@
+import { randomUUID } from "node:crypto";
+import { postContext,type PostBase,type PostRequest } from "./context.ts";
+import { parseMemory,parseRules,parseAudit,eligibleRows,type Rule,type Scope,type AuditRow,type Audit,type MemoryItem } from "./formats.ts";
+import { buildPlan,differences,ruleFile,type Decisions } from "./plan.ts";
+import { readSettings,resolveModel } from "../model/settings.ts";
+import { writingAccount } from "../model/codex-account.ts";
+import { type ChannelId } from "../model/types.ts";
+import { exclusive,loggedCall } from "../model/index.ts";
+import { sceneParts,sceneNumber } from "../desk/format.ts";
+import { chapterAnnotation } from "../desk/review.ts";
+import { findSceneFile } from "../desk/scene-file.ts";
+import { writeBatch,readText,type FileChange } from "../store/index.ts";
+import { checkedYaml } from "../store/library.ts";
+import { StoreError } from "../store/paths.mjs";
+
+export type PostResult={raw:string;note:string;items:MemoryItem[];rules:Rule[];audit?:Audit;warning?:string};
+function empty(raw:string):PostResult{return {raw,note:"",items:[],rules:[]};}
+export function parsePost(base:PostBase,raw:string):PostResult{
+  const result=empty(raw);
+  try{
+    if(base.req.purpose==="记忆抽取")Object.assign(result,parseMemory(raw));
+    else if(base.req.purpose==="规则回写")Object.assign(result,parseRules(raw));
+    else result.audit=parseAudit(raw);
+  }catch(e){result.warning=(e as Error).message;}
+  return result;
+}
+type Session={book:string;created:number;base:PostBase;model:ReturnType<typeof resolveModel>;home:string;result?:PostResult;
+  parent?:{id:string;index:number};plan?:{token:string;files:FileChange[]};sent?:boolean};
+const state=globalThis as typeof globalThis & {novelPost?:Map<string,Session>};
+const sessions=state.novelPost??=new Map<string,Session>();
+function session(book:string,id:string){
+  const s=sessions.get(id);
+  if(!s||s.book!==book||Date.now()-s.created>3600000)throw new StoreError("提案已过期，请重新预览。");
+  return s;
+}
+export async function preparePost(book:string,req:PostRequest,channel?:ChannelId,choices:{model?:string;effort?:string}={},
+  revise?:{id:string;index:number;scope:Scope;target:string}){
+  if(revise){
+    const parent=session(book,revise.id),r=parent.result?.rules[revise.index];
+    if(!r || req.purpose!=="规则回写" || parent.base.req.sceneId!==req.sceneId)throw new StoreError("找不到原规则提案。");
+    ruleFile(parent.base,revise.scope,revise.target);
+    const eligible=eligibleRows(sceneParts(parent.base.sources[parent.base.sceneFile]).notes["反馈结果"]);
+    const refs=r.source.match(/第\s*([\d\s、,，和及与]+)\s*条/g)?.join(" ")??r.source;
+    const ids=eligible.filter(row=>refs.match(/\d+/g)?.includes(row[0])).map(row=>row[0]);
+    if(!ids.length)throw new StoreError("无法定位来源反馈条目，请重新起草。");
+    req={...req,redraft:{scope:revise.scope,target:revise.target,rows:ids}};
+  }
+  const [base,settings]=await Promise.all([postContext(book,req),readSettings()]);
+  if(revise){
+    const old=session(book,revise.id).base;
+    for(const file of [old.sceneFile,ruleFile(old,revise.scope,revise.target)])if(old.sources[file]!==base.sources[file])throw new StoreError("规则文件或反馈已变化，请刷新并重新预览。");
+  }
+  const model=resolveModel(settings,req.purpose,base.meta,channel,choices);
+  for(const [key,value] of sessions)if(Date.now()-value.created>3600000)sessions.delete(key);
+  if(sessions.size>=64)sessions.delete(sessions.keys().next().value!);
+  const id=randomUUID();
+  sessions.set(id,{book,base,model,home:settings.Codex专用目录,created:Date.now(),parent:revise});
+  const notice=model.channel==="codex"?(await writingAccount(settings.Codex专用目录)).notice:"";
+  return {id,blocks:base.blocks,...model,notice};
+}
+export function sendPost(book:string,id:string,selected:number[],job:string,signal?:AbortSignal){
+  return exclusive(job,async s=>{
+    const p=session(book,id);
+    if(p.sent)throw new StoreError("此预览已经发送，请重新预览。");
+    if(p.model.channel==="codex" && p.home!==(await readSettings()).Codex专用目录)throw new StoreError("写作专用目录已更改，请重新预览。");
+    const guards=p.base.req.purpose==="按章审校"?[p.base.index,...p.base.sceneFiles]:[p.base.sceneFile];
+    for(const file of guards)if(await readText(file)!==p.base.sources[file])throw new StoreError("定稿或章表已变化，请刷新并重新预览。");
+    const blocks=p.base.blocks.map(b=>({...b,selected:selected.includes(b.number)}));
+    p.sent=true;
+    const r=await loggedCall({book,purpose:p.base.req.purpose,...p.model,blocks},s);
+    const result=parsePost(p.base,r.text);
+    if(p.parent){
+      const parent=session(book,p.parent.id);
+      const rule=result.rules[0],limit=p.base.req.redraft!;
+      if(result.warning || result.rules.length!==1 || rule.scope!==limit.scope || rule.target!==limit.target)
+        return {id:p.parent.id,result:parent.result,redraftRaw:r.text,warning:"重新起草未得到符合新范围的单条提案，原提案未变。"};
+      parent.result!.rules[p.parent.index]=rule;
+      parent.plan=undefined;
+      return {id:p.parent.id,result:parent.result,redraftRaw:r.text};
+    }
+    p.result=result;
+    return {id,result,targets:["本书风格画像",...p.base.settingsFiles.map(f=>"本书设定稿："+f.slice((p.base.root+"/设定/").length))],
+      feedback:p.base.req.purpose==="规则回写"?eligibleRows(sceneParts(p.base.sources[p.base.sceneFile]).notes["反馈结果"]):[]};
+  },signal);
+}
+export function checkPost(book:string,id:string,decisions:Decisions){
+  const p=session(book,id);
+  p.plan=undefined;
+  if(!p.result || p.result.warning)throw new StoreError("尚无可写入的提案。");
+  if(p.base.req.purpose==="记忆抽取" && (!Array.isArray(decisions.items) || decisions.items.length!==p.result.items.length ||
+    decisions.items.some((r,i)=>r.table!==p.result!.items[i].table)))throw new StoreError("请核对提案中的台账条目。");
+  const model=[p.model.channel,p.model.model,p.model.effort].filter(Boolean).join(" / ");
+  const {files,checks,errors,ready}=buildPlan(p.base,model,p.result.rules,decisions);
+  if(ready)p.plan={token:randomUUID(),files};
+  return {checks,errors,diffs:differences(files),token:p.plan?.token};
+}
+export async function commitPost(book:string,id:string,token:string){
+  const p=session(book,id),plan=p.plan;
+  if(!plan || plan.token!==token)throw new StoreError("请先核对最新差异。");
+  await writeBatch(plan.files);
+  sessions.delete(id);
+}
+export async function savedAudit(book:string,sceneId:string){
+  const file=await findSceneFile(book,sceneId);
+  const index=file.slice(0,file.lastIndexOf("/"))+"/_章节.yaml";
+  const doc=checkedYaml(await readText(index)).toJS();
+  return doc.章节.find((r:{章:number})=>Number(r.章)===sceneNumber(sceneId)[0])?.按章审校??null;
+}
+export async function previewAnnotation(book:string,chapter:number,row:AuditRow){
+  const m=/(\d+-\d+)[^「」\d\n]*「([^」]+)」/.exec(row.位置);
+  if(!m || sceneNumber(m[1])[0]!==chapter)throw new StoreError("位置没有本章的场景号和「原文」，请手动批注。");
+  const file=await findSceneFile(book,m[1]),before=await readText(file);
+  const opinion="按章审校："+row.问题+"\n修改方向："+row.修改方向;
+  const result=chapterAnnotation(before,m[2],opinion);
+  return {file,before,after:result.source,number:result.number,excerpt:m[2],opinion};
+}

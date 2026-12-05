@@ -14,12 +14,17 @@ export function sceneParts(source: string, keepSourceTokens = false) {
 
 // 只拼接被编辑的 YAML 值，不重新序列化文件头。其它字段、正文及审读小节均沿用原始字符串。
 export function editBeatSource(source:string, beat:string, confirm:boolean, reopen:boolean) {
-  const {doc}=sceneParts(source,true);
-  const map=doc.contents;
-  if (!isMap(map) || !map.srcToken) throw new StoreError("无法定位场景资料。");
+  const {doc}=sceneParts(source);
   const status=doc.get("状态");
   if (status==="已通过" && !reopen) throw new StoreError("已通过的场景只读，请先点“继续修改”。");
   if (!beat.trim()) throw new StoreError("节拍不能为空。");
+  const fields:Record<string,string>={节拍:beat.replace(/\r\n/g,"\n").trimEnd()+"\n"};
+  if(status!=="待审" && status!=="已通过")fields.状态=confirm?"节拍已确认":"节拍草案";
+  return editSceneFields(source,fields);
+}
+export function editSceneFields(source:string,fields:Record<string,string>){
+  const map=sceneParts(source,true).doc.contents;
+  if (!isMap(map) || !map.srcToken) throw new StoreError("无法定位场景资料。");
   const offset=source.indexOf("\n")+1;
   const nl=source[offset-2]==="\r" ? "\r\n" : "\n";
   const {srcToken:root,items,flow}=map;
@@ -35,7 +40,7 @@ export function editBeatSource(source:string, beat:string, confirm:boolean, reop
         type:name==="节拍" ? (flow ? Scalar.QUOTE_DOUBLE : Scalar.BLOCK_LITERAL) : undefined});
       edits.push({at:offset+token.offset,length,text:CST.stringify(token).replace(/\r?\n/g,nl)});
     } else if (!pair) {
-      const fieldText=flow ? name+": "+JSON.stringify(value)+", " :
+      const fieldText=flow ? name+": "+JSON.stringify(value)+", " : name!=="节拍" ? name+": "+JSON.stringify(value)+nl+" ".repeat(root.indent) :
         name+": "+CST.stringify(CST.createScalarToken(value,{indent:root.indent+2,type:Scalar.BLOCK_LITERAL})).replace(/\n/g,nl)+" ".repeat(root.indent);
       edits.push({at:offset+root.offset+(flow?1:0),length:0,text:fieldText});
     } else {
@@ -44,8 +49,7 @@ export function editBeatSource(source:string, beat:string, confirm:boolean, reop
       edits.push({at:offset+colon.offset+1,length:0,text:" "+JSON.stringify(value)});
     }
   }
-  field("节拍",beat.replace(/\r\n/g,"\n").trimEnd()+"\n");
-  if (status!=="待审" && status!=="已通过") field("状态",confirm?"节拍已确认":"节拍草案");
+  for(const [name,value] of Object.entries(fields))field(name,value);
   for (const e of edits.sort((a,b)=>b.at-a.at)) source=source.slice(0,e.at)+e.text+source.slice(e.at+e.length);
   return source;
 }
