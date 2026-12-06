@@ -1,6 +1,7 @@
 import { scopedReader,fillTemplate } from "../context/index.ts";
 import { block, type Block } from "../context/payload.ts";
-import { bookRoot,checkedYaml,visibleName } from "../store/library.ts";
+import { bookRoot,checkedYaml } from "../store/library.ts";
+import { materialFiles,outlineFiles } from "../context/materials.ts";
 import { StoreError } from "../store/paths.mjs";
 import { sceneParts,sceneNumber,positive } from "../desk/format.ts";
 import { resultMarkdown } from "../desk/proposals.ts";
@@ -9,16 +10,6 @@ import { ledgers,eligibleRows,type Scope,type PostPurpose } from "./formats.ts";
 export const sharedRules="_shared/通用写作规则.md";
 export type Redraft={rows:string[];scope:Scope;target:string};
 export type PostRequest={purpose:PostPurpose;chapter:number;sceneId?:string;redraft?:Redraft};
-type Reader=ReturnType<typeof scopedReader>;
-async function markdown(io:Reader,folder:string):Promise<string[]>{
-  const files:string[]=[];
-  for(const e of (await io.list(folder)).sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true}))){
-    if(!visibleName(e.name)||["归档","构思"].includes(e.name))continue;
-    if(e.isDirectory())files.push(...await markdown(io,folder+"/"+e.name));
-    else if(e.isFile() && e.name.endsWith(".md"))files.push(folder+"/"+e.name);
-  }
-  return files;
-}
 export async function postContext(book:string,req:PostRequest,storage?:Parameters<typeof scopedReader>[1]){
   const io=scopedReader(book,storage);
   const chapter=positive(req.chapter),root=bookRoot(book),sources:Record<string,string>={};
@@ -53,9 +44,11 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
   const pending=[...missing,...scenes.filter(s=>s.doc.get("状态")!=="已通过").map(s=>s.id)];
   if(pending.length)throw new StoreError("以下场景尚未通过或缺少定稿："+pending.join("、"));
   const first=scenes[0], sceneFile=first.file;
-  const style=root+"/风格/风格画像.md", settingsFiles=await markdown(io,root+"/设定");
+  const style=root+"/风格/风格画像.md", settingsFiles=await materialFiles(io,root+"/设定",true,true);
   if(rules||audit){await addFiles("通用写作规则",[sharedRules]);await addFiles("本书风格画像",[style]);}
   await addFiles("本书设定稿",settingsFiles);
+  const plans=await outlineFiles({...io,read},root+"/大纲",current[0].dir);
+  if(plans.upper.length)await addFiles("全书与部大纲",plans.upper);
   if(rules){
     let rows=eligibleRows(first.notes["反馈结果"]??"");
     if(req.redraft)rows=rows.filter(r=>req.redraft!.rows.includes(r[0]));
@@ -63,7 +56,7 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
     add("本场可沉淀的反馈结果",[sceneFile],resultMarkdown(rows));
     add("本次指令",[],req.redraft?"只为以上来源重新起草一条规则。作用范围必须为「"+req.redraft.scope+"」，写入位置必须为「"+req.redraft.target+"」。从该文件逐字复制原文，不处理其他条目。":"请整理场景 "+req.sceneId+" 的规则回写提案。");
   }else{
-    const outlines=(await markdown(io,root+"/大纲")).filter(f=>f.split("/").at(-1)!.startsWith(current[0].dir));
+    const outlines=plans.volumes.filter(f=>f.split("/").at(-1)!.startsWith(current[0].dir));
     const texts=await Promise.all(outlines.map(async f=>{
       const full=await read(f);
       if(!audit)return full;

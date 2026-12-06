@@ -21,7 +21,7 @@ export function ContextPreview({view,busy,recent,send,close,shorten}:{view:Previ
     <details><summary>查看实际发送的完整文字</summary><h3>系统提示</h3><pre className="source">{wire.system}</pre>
       <h3>标准输入</h3><pre className="source">{wire.input}</pre></details>
     <p><strong>本次约发送 {wire.chars.toLocaleString()} 字（约 {wire.tokens.toLocaleString()} token）</strong></p>
-    {wire.tokens > view.window*0.7 && <div className="hint">已超过所选型号容量的 70%。{recent!==2 && blocks.some(b=>b.number===8) && <button disabled={busy} onClick={shorten}>第 8 项缩为最近 2 章</button>}</div>}
+    {wire.tokens > view.window*0.7 && <div className="hint">已超过所选型号容量的 70%。{recent!==2 && blocks.some(b=>b.name==="近期正文与早期摘要") && <button disabled={busy} onClick={shorten}>近期正文缩为最近 2 章</button>}</div>}
     {(!wire.system || !wire.input) && <p className="notice">发送需要系统指令和至少一块资料。</p>}
     <div className="actions"><button disabled={busy || !!view.notice || !wire.system || !wire.input} className="primary" onClick={()=>send(blocks.filter(b=>b.selected).map(b=>b.number))}>确认发送</button>
       <button disabled={busy} onClick={close}>返回写作台</button></div></section>;

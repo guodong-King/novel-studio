@@ -1,5 +1,6 @@
 import { readText, listDir } from "../store/index.ts";
-import { bookRoot, checkedYaml, visibleName } from "../store/library.ts";
+import { bookRoot, checkedYaml } from "../store/library.ts";
+import { materialFiles, outlineFiles } from "./materials.ts";
 import { partsOf, StoreError } from "../store/paths.mjs";
 import { positive, sceneNumber, sceneParts } from "../desk/format.ts";
 import { block, type Block, type Purpose } from "./payload.ts";
@@ -38,30 +39,20 @@ export async function assembleContext(id: string, req: ContextRequest, io?: Read
   return (await assemblePackage(id,req,io)).blocks;
 }
 export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase}> {
-  const { read, list } = scopedReader(id, io);
+  const reader = scopedReader(id, io);
+  const { read, list } = reader;
   const root = bookRoot(id) + "/";
   const chapter = positive(req.chapter);
   const target = req.sceneId ? sceneNumber(req.sceneId) : null;
   if (target && target[0] !== chapter) throw new StoreError("章号与场景号不一致。");
   const info = root + "book.yaml";
   const meta = checkedYaml(await read(info)).toJS();
-  const volume = "第" + String(positive(meta.当前卷 ?? 1)).padStart(2, "0") + "卷";
   const beats = req.purpose === "起草节拍";
   const review=req.purpose==="局部修改" || req.purpose==="反馈结果";
   const templateName=review?req.purpose:beats?"起草节拍":"写作助手";
   const template = "_shared/提示词模板/" + templateName + ".md";
   const system = fillTemplate(await read(template), meta);
   const blocks = [block(1, templateName+"指令", [template, info], system.text, system.missing)];
-  async function files(folder: string, recurse = false): Promise<string[]> {
-    const found: string[] = [];
-    for (const entry of (await list(folder)).sort((a,b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }))) {
-      if (!visibleName(entry.name) || ["归档","构思"].includes(entry.name)) continue;
-      const file = folder + "/" + entry.name;
-      if (entry.isFile() && /\.md$/i.test(entry.name)) found.push(file);
-      if (recurse && entry.isDirectory()) found.push(...await files(file, true));
-    }
-    return found;
-  }
   async function addFiles(name: string, sources: string[], transform = (text: string, _file: string) => text) {
     const texts = await Promise.all(sources.map(async f => transform(await read(f), f)));
     blocks.push(block(blocks.length + 1, name, sources, texts.join("\n\n")));
@@ -69,7 +60,7 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
   }
   await addFiles("通用写作规则", ["_shared/通用写作规则.md"]);
   await addFiles("本书风格画像", [root + "风格/风格画像.md"]);
-  let base:ReviewBase|undefined, last:Block|undefined;
+  let base:ReviewBase|undefined, editTask:{file:string;text:string}|undefined;
   if(review){
     const file=await findSceneFile(id,req.sceneId??"",list);
     const scene=sceneParts(await read(file));
@@ -83,23 +74,26 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     }
     const task=currentFeedback(base.feedback,base);
     if(!task)throw new StoreError("请先保存本轮回答、追加意见或批注。");
-    last=block(10,"本场节拍、当前正文与修改要求",[file],"本场节拍：\n"+beat+"\n\n当前正文全文：\n"+base.body+"\n\n"+task+"\n\n请按模板提出逐条替换，不输出完整正文。");
+    editTask={file,text:"本场节拍：\n"+beat+"\n\n当前正文全文：\n"+base.body+"\n\n"+task+"\n\n请按模板提出逐条替换，不输出完整正文。"};
   }
   await addFiles("本书范文库", [root + "风格/范文库.md"]);
-  await addFiles("本书设定稿", await files(root + "设定", true));
-  await addFiles("卷大纲", await files(root + "大纲"), (text, file) =>
-    file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
-  const memory = ["场景摘要","事实","伏笔","信息差"].map(n => root + "记忆/" + n + ".yaml");
-  const [summaries] = await addFiles("本书记忆", memory);
+  await addFiles("本书设定稿", await materialFiles(reader, root + "设定", true, true));
   const scenes = [];
   for (const dir of await list(root + "正文")) {
     if (!dir.isDirectory() || !/^第\d+卷$/.test(dir.name)) continue;
-    for (const file of await files(root + "正文/" + dir.name)) {
+    for (const file of await materialFiles(reader, root + "正文/" + dir.name)) {
       const match = /\/(\d+)-(\d+)_(.+)\.md$/.exec(file);
-      if (match && +match[1] <= chapter) scenes.push({ ch: +match[1], no: +match[2], id: +match[1] + "-" + +match[2], file });
+      if (match && +match[1] <= chapter) scenes.push({ ch: +match[1], no: +match[2], id: +match[1] + "-" + +match[2], file, volume: dir.name });
     }
   }
   scenes.sort((a,b) => a.ch - b.ch || a.no - b.no);
+  const volume = scenes.find(s => s.ch===chapter)?.volume ?? ("第" + String(positive(meta.当前卷 ?? 1)).padStart(2, "0") + "卷");
+  const outlines = await outlineFiles(reader, root + "大纲", volume);
+  if (outlines.upper.length) await addFiles("全书与部大纲", outlines.upper);
+  await addFiles("卷大纲", outlines.volumes, (text, file) =>
+    file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
+  const memory = ["场景摘要","事实","伏笔","信息差"].map(n => root + "记忆/" + n + ".yaml");
+  const [summaries] = await addFiles("本书记忆", memory);
   const recent = [...new Set(scenes.filter(s => s.ch < chapter).map(s => s.ch))].slice(req.options?.recent === 2 ? -2 : -3);
   const story: string[] = [], feedback: string[] = [], sources: string[] = [], feedbackFiles: string[] = [];
   const rows = checkedYaml(summaries).toJS();
@@ -125,11 +119,12 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     story.push(heading + "\n" + parsed.body);
     feedback.push(heading + "\n" + (parsed.notes["反馈结果"] || "（尚无反馈结果）"));
   }
-  blocks.push(block(8, "近期正文与早期摘要", sources, story.join("\n\n")), block(9, "近期反馈结果", feedbackFiles, feedback.join("\n\n")));
-  if(last){blocks.push(last);return {blocks,base};}
+  blocks.push(block(blocks.length+1, "近期正文与早期摘要", sources, story.join("\n\n")));
+  blocks.push(block(blocks.length+1, "近期反馈结果", feedbackFiles, feedback.join("\n\n")));
+  if(editTask){blocks.push(block(blocks.length+1,"本场节拍、当前正文与修改要求",[editTask.file],editTask.text));return {blocks,base};}
   const instruction = beats ? `请为第 ${chapter} 章起草节拍。` :
     `${beat}\n请按以上节拍写场景 ${req.sceneId || chapter + "-1"}${title ? "《" + title + "》" : ""}。`;
-  blocks.push(block(10, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
+  blocks.push(block(blocks.length+1, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
     instruction + (req.options?.extra ? "\n" + req.options.extra : "")));
   return {blocks};
 }

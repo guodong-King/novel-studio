@@ -14,7 +14,10 @@ export function ruleFile(base:PostBase,scope:Scope,target:string){
   if(scope==="只限本书"){
     if(target==="本书风格画像")return base.style;
     const name=/^本书设定稿[：:]\s*(.+)$/.exec(target)?.[1];
-    const matches=base.settingsFiles.filter(f=>name && (f===base.root+"/设定/"+name || f.split("/").at(-1)===name));
+    const exact=base.root+"/设定/"+name;
+    if(name && base.settingsFiles.includes(exact))return exact;
+    // 旧提案可能只记了文件名；仅在没有歧义时沿用。
+    const matches=base.settingsFiles.filter(f=>f.split("/").at(-1)===name);
     if(matches.length===1)return matches[0];
   }
   throw new StoreError("范围与目标文件不符，或设定文件不存在。");
