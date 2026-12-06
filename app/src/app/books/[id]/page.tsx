@@ -33,7 +33,7 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
             {ch.scenes.length ? <ul className="scenes">{ch.scenes.map(s => <li key={s.file}>
               <a href={documentHref(base, s.file)}>{s.number}　{s.title}</a><small>{s.status || "未填写状态"} · {s.words.toLocaleString("zh-CN")} 字</small>
             </li>)}</ul> : <p className="muted">还没有场景。</p>}</div>)}</section>)}</section>
-      <section className="panel"><h2>作品文档库</h2><LibraryTree base={base} entries={tree} /></section>
+      <section id="book-library" className="panel"><h2>作品文档库</h2><LibraryTree base={base} entries={tree} /></section>
     </div>
     <section className="book-tools"><h2>导出作品</h2><div className="actions">
       <a className="button" href={`/api/export?kind=zip&book=${id}`}>导出作品文件夹（zip）</a>

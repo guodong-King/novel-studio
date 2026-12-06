@@ -51,7 +51,7 @@ export function sendPreview(book: string, id: string, selected: number[], jobId:
     previews.delete(id);
     if(purpose==="反馈结果")return {...r,report:{raw:r.text,rows:parseResult(r.text),base:p.base}};
     if (purpose === "生成正文") return { ...r, draft: await addDraft(book,sceneId!,r.text,{channel:p.channel,model:r.model,effort:p.effort}) };
-    try { return { ...r, proposal: parseBeats(r.text, chapter) }; }
+    try { return { ...r, proposal: {...parseBeats(r.text, chapter),required:p.required??[]} }; }
     catch (err) { return { ...r, warning: err instanceof StoreError ? err.message : "无法拆分节拍，请查看原文。" }; }
   }, signal);
 }

@@ -1,7 +1,7 @@
-import { isMap, isSeq } from "yaml";
 import { manuscript, bookMetadata } from "../manuscript.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
-import { archiveVersion, createScenesWithIndex, listDir, readText, writeText } from "../store/index.ts";
+import { archiveVersion, listDir, readText, writeText, writeBatch } from "../store/index.ts";
+import { insertEntry,setField } from "../postwrite/yaml.ts";
 import { dataNames, readData, removeData, writeData } from "../store/managed.ts";
 import { StoreError } from "../store/paths.mjs";
 import { nextStamp, stampPattern } from "../store/snapshots.mjs";
@@ -17,7 +17,7 @@ async function draftOrigin(file:string):Promise<DraftOrigin|null> {
 import { beatInfo, editBeatSource, emptyScene, positive, sceneContent, sceneNumber, sceneParts, splitCandidate, type BeatDraft } from "./format.ts";
 
 export async function deskIndex(book: string) {
-  return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ chapter: c.number, title: c.title, reviewed:!!c.reviewed,
+  return (await manuscript(book)).flatMap(v => v.chapters.map(c => ({ volume:v.number,chapter: c.number, title: c.title, reviewed:!!c.reviewed,
     missing:(c.declared??[]).filter(id=>!c.scenes.some(s=>s.number===id)),
     scenes: c.scenes.map(s => ({ id: s.number, title: s.title, status: s.status, file: s.file })) })));
 }
@@ -61,10 +61,10 @@ export function adoptBeats(book: string, draft: BeatDraft) {
     if (typeof draft.title !== "string" || !draft.title.trim() || !Array.isArray(draft.beats) || !draft.beats.length)
       throw new StoreError("请填写章名并至少保留一个场景。");
     const meta = await bookMetadata(book);
-    const vol = positive(meta.当前卷 ?? 1);
+    const existing = await deskIndex(book);
+    const vol = existing.find(c=>c.chapter===ch)?.volume??positive(meta.当前卷 ?? 1);
     const folder = bookRoot(book) + "/正文/第" + String(vol).padStart(2,"0") + "卷";
     const index = folder + "/_章节.yaml";
-    const existing = await deskIndex(book);
     const nextChapter = Math.max(0, ...existing.map(c => c.chapter)) + 1;
     if (ch > nextChapter) throw new StoreError("章号应全书连续。下一章是第 " + nextChapter + " 章。");
     const seen = new Set(existing.flatMap(c => c.scenes.map(s => s.id)));
@@ -78,21 +78,23 @@ export function adoptBeats(book: string, draft: BeatDraft) {
     const volumes = await listDir(bookRoot(book) + "/正文");
     const hasVolume = volumes.some(v => folder.endsWith("/" + v.name));
     const hasIndex = hasVolume && (await listDir(folder)).some(f => f.name === "_章节.yaml");
-    const doc = checkedYaml(hasIndex ? await readText(index) : `卷: ${vol}\n卷名:\n章节: []\n`);
-    const rows = doc.get("章节", true);
-    if (!isSeq(rows)) throw new StoreError("章表格式有误，未写入场景。");
-    const row = rows.items.find(r => isMap(r) && Number(r.get("章")) === ch);
-    if (!row && existing.some(c => c.chapter === ch)) throw new StoreError("该章已经属于另一卷，请检查当前卷。");
+    const before=hasIndex?await readText(index):null;
+    let chapterText=before??`卷: ${vol}\n卷名:\n章节: []\n`;
+    const rows=checkedYaml(chapterText).toJS()?.章节;
+    if(!Array.isArray(rows))throw new StoreError("章表格式有误，未写入场景。");
+    const i=rows.findIndex(r=>Number(r.章)===ch),row=rows[i];
     const ids = files.map(f => f.id);
-    if (isMap(row)) {
-      row.set("章名", draft.title); row.set("章末钩子", draft.hook);
-      const old = row.get("场景", true);
-      row.set("场景", [...new Set([...(isSeq(old) ? old.toJSON() : []), ...ids])]);
-      if (!row.has("按章审校")) row.set("按章审校", null);
-      if (!row.has("备注")) row.set("备注", null);
-    } else rows.add({ 章: ch, 章名: draft.title, 场景: ids, 章末钩子: draft.hook, 按章审校: null, 备注: null });
-    const chapterText = doc.toString({ nullStr: "~" });
-    await createScenesWithIndex(files, index, chapterText);
+    if(row){
+      if(row.状态==="已锁定" && (row.章名!==draft.title || (row.章末钩子??"")!==draft.hook))
+        throw new StoreError("本章章纲已锁定，请保留原章名和章末钩子，或先在大纲页手动解锁。");
+      const fields={章名:draft.title,章末钩子:draft.hook,场景:[...new Set([...(row.场景??[]),...ids])],
+        ...!("按章审校" in row)&&{按章审校:null},...!("备注" in row)&&{备注:null}};
+      for(const [key,value] of Object.entries(fields))if(JSON.stringify(row[key])!==JSON.stringify(value))chapterText=setField(chapterText,["章节",i],key,value);
+    }else{
+      const entry={章:ch,章名:draft.title,场景:ids,章末钩子:draft.hook,按章审校:null,备注:null};
+      chapterText=rows.length?insertEntry(chapterText,["章节"],entry):setField(chapterText,[],"章节",[entry]);
+    }
+    await writeBatch([...files.map(f=>({file:f.file,before:null,after:f.content})),{file:index,before,after:chapterText}]);
     return ids;
   });
 }

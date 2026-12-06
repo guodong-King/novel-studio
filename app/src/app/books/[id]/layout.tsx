@@ -4,6 +4,7 @@ import { bookView } from "../../../lib/book-view";
 
 export const dynamic = "force-dynamic";
 export default async function BookLayout({ children, params }: { children: ReactNode; params: Promise<{ id: string }> }) {
-  const { title } = await bookView((await params).id);
-  return <><TopBar currentWork={`当前作品：《${title}》`} />{children}</>;
+  const {id}=await params;
+  const { title } = await bookView(id);
+  return <><TopBar currentWork={`当前作品：《${title}》`} book={id}/>{children}</>;
 }

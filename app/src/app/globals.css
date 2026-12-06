@@ -6,6 +6,27 @@
   --rule: #d8dcd1;
   --serif: "STIX Two Text", "Songti SC", "Noto Serif CJK SC", SimSun, serif;
 }
+.outline-layout { display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.9fr);gap:18px;align-items:start; }
+.outline-nav { position:sticky;top:5rem;max-height:calc(100vh - 6rem);overflow:auto; }
+.outline-table caption { text-align:left;font-weight:600;margin-bottom:.5rem; }
+.outline-table table { width:100%; }
+.preview-block[id],#chapter-beats { scroll-margin-top:5.5rem; }
+.outline-nav ul { list-style:none;padding:0;margin:0; }
+.outline-nav ul ul { margin-inline-start:.7rem;border-inline-start:1px solid var(--rule);padding-inline-start:.2rem; }
+.outline-branch { display:flex;align-items:baseline; }
+.outline-branch .twist { border:0;background:transparent;flex:0 0 1.15rem;padding:0; }
+.outline-branch .node-select { flex:1;display:grid;gap:.15rem;border:0;background:transparent;text-align:left;padding:.45rem; }
+.outline-branch .node-select[aria-current=true] { background:#e4ece0;color:#254b31; }
+.outline-branch small { color:var(--muted);font-size:.78rem; }
+.outline-heading { display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px; }
+.outline-heading h2 { margin:.25rem 0; }
+.outline-fields { min-inline-size:0;border:1px solid var(--rule);border-radius:5px;padding:14px; }
+.outline-fields legend { padding-inline:.3rem;font-weight:600; }
+.outline-fields input,.outline-fields textarea,.outline-fields select { max-width:100%; }
+.outline-document { max-height:58vh;overflow:auto; }
+.thread-fields { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem; }
+.overdue,.locked-proposal { color:#832a26;background:#fff0ea;border-inline-start:3px solid #b64a3b;padding:.35rem .6rem; }
+@media(max-width:860px){.outline-layout {grid-template-columns:1fr;} .outline-nav {position:static;max-height:45vh;} .thread-fields {grid-template-columns:1fr;}}
 .desk-grid[hidden] { display:none; }
 .model-choices { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
 .review-box,.review-item { padding:12px; border:1px solid var(--rule); border-radius:5px; }

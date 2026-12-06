@@ -58,7 +58,7 @@ export async function openDocument(path: string) {
   return { content, revision: revision(content) };
 }
 
-export async function saveDocument(path: string, content: string, expected?: string) {
+export async function saveDocument(path: string, content: string, expected?: string|{content:string}) {
   if (/\.ya?ml$/i.test(path)) checkedYaml(content);
   await writeText(path, content, expected);
   return { revision: revision(content) };

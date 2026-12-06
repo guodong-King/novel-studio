@@ -1,4 +1,5 @@
-import { listHistory, readHistory, readText, restoreHistory } from "../../../lib/store/index";
+import { listHistory, readHistory, readText } from "../../../lib/store/index";
+import { guardPlanningDocument } from "../../../lib/outline/document-lock";
 import { manualSceneEdit } from "../../../lib/desk/review";
 import { openDocument, saveDocument } from "../../../lib/store/library";
 import { StoreError } from "../../../lib/store/paths.mjs";
@@ -20,15 +21,18 @@ export async function POST(request: Request) {
     const path = requestedDocument(request);
     const body = await jsonBody(request);
     if (body.action === "restore") {
-      await restoreHistory(path, inputText(body.version), inputText(body.revision));
+      const restored=await readHistory(path,inputText(body.version));
+      guardPlanningDocument(path,await readText(path),restored);
+      await saveDocument(path,restored,inputText(body.revision));
       return Response.json(await openDocument(path));
     }
     if (body.action !== "save") throw new StoreError("请选择保存或回退。");
-    const expected = body.overwrite === true ? undefined : inputText(body.revision);
-    if (body.overwrite === true) await openDocument(path);
+    const before=await readText(path);
+    const expected = body.overwrite === true ? {content:before} : inputText(body.revision);
     const draft=inputText(body.content);
+    guardPlanningDocument(path,before,draft);
     if (/^books\/[^/]+\/正文\/第\d+卷\/\d+-\d+_[^/]+\.md$/.test(path)) {
-      const edit=manualSceneEdit(await readText(path),draft);
+      const edit=manualSceneEdit(before,draft);
       return Response.json({...await saveDocument(path,edit.content,expected),...edit});
     }
     return Response.json(await saveDocument(path, draft, expected));

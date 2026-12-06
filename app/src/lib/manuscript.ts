@@ -31,7 +31,7 @@ export function volumeHeading(number: number, title: string) {
 
 interface Scene { file: string; number: string; title: string; status: string; words: number; body: string }
 interface Chapter { number: number; title: string; scenes: Scene[]; declared?:string[]; reviewed?:boolean }
-interface Volume { heading: string; chapters: Chapter[] }
+interface Volume { number:number; heading: string; chapters: Chapter[] }
 
 function checkedMetadata(source: string, file: string) {
   try { return checkedYaml(source).toJS(); }
@@ -72,7 +72,7 @@ export async function manuscript(id: string): Promise<Volume[]> {
         status: label(meta?.状态), words: countStoryWords(raw), body: storyBody(raw) });
       chapters.set(number, chapter);
     }
-    result.push({ heading: volumeHeading(Number(dir.name.slice(1, -1)), label(index?.卷名)),
+    result.push({ number:Number(dir.name.slice(1,-1)),heading: volumeHeading(Number(dir.name.slice(1, -1)), label(index?.卷名)),
       chapters: [...chapters.values()].sort((a, b) => a.number - b.number) });
   }
   return result;

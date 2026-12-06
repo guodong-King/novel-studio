@@ -15,11 +15,13 @@ export function sceneParts(source: string, keepSourceTokens = false) {
 // 只拼接被编辑的 YAML 值，不重新序列化文件头。其它字段、正文及审读小节均沿用原始字符串。
 export function editBeatSource(source:string, beat:string, confirm:boolean, reopen:boolean) {
   const {doc}=sceneParts(source);
+  if(doc.get("大纲状态")==="已锁定")throw new StoreError("本场节拍已锁定，请先在大纲页手动解锁。");
   const status=doc.get("状态");
   if (status==="已通过" && !reopen) throw new StoreError("已通过的场景只读，请先点“继续修改”。");
   if (!beat.trim()) throw new StoreError("节拍不能为空。");
   const fields:Record<string,string>={节拍:beat.replace(/\r\n/g,"\n").trimEnd()+"\n"};
   if(status!=="待审" && status!=="已通过")fields.状态=confirm?"节拍已确认":"节拍草案";
+  if(fields.状态 && doc.has("大纲状态"))fields.大纲状态=confirm?"已确认":"草案";
   return editSceneFields(source,fields);
 }
 export function editSceneFields(source:string,fields:Record<string,string>){
@@ -57,7 +59,7 @@ export function sceneContent(header: string, body = "", notes: Record<string, st
   return "---\n" + header.trimEnd() + "\n---\n\n" + (body ? body + "\n\n" : "") +
     headings.map(h => "## " + h + (notes[h] ? "\n\n" + notes[h] : "")).join("\n\n") + "\n";
 }
-export interface BeatDraft { chapter: number; title: string; hook: string; beats: string[] }
+export interface BeatDraft { chapter: number; title: string; hook: string; beats: string[]; required?:string[] }
 export function positive(value: unknown) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 1) throw new StoreError("请填写大于零的有效编号。");

@@ -6,6 +6,7 @@ import { ContextPreview, type Preview } from "./context-preview";
 import type { getScene, deskIndex } from "../lib/desk";
 import type { BeatDraft } from "../lib/desk/format";
 import { countBodyWords } from "../lib/word-count";
+import { missingInBeats } from "../lib/outline/beat-check";
 import type { Purpose } from "../lib/context/payload";
 import { splitCandidate } from "../lib/desk/sections";
 import { channelNames, effortNames, effortOptions, type ChannelId } from "../lib/model/channel-info";
@@ -115,13 +116,14 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
             onClick={()=>persistBeat(confirm)}>{confirm?"确认节拍":"保存节拍草案"}</button>)}</div>}</>}
       {pending.length>0 && <small className="muted">按章审校还需通过：{pending.join("、")}</small>}
       {!!here?.scenes.length && (!pending.length||here.reviewed) && <a className="button" href={post("按章审校")}>{pending.length?"查看上次审校":"按章审校"}</a>}
-      <label>要起草的章号<input type="number" min={1} value={target||""} onChange={e=>setTarget(Number(e.target.value))}/></label>
+      <label id="chapter-beats">要起草的章号<input type="number" min={1} value={target||""} onChange={e=>setTarget(Number(e.target.value))}/></label>
       <label>本章附加要求（选填）<textarea rows={3} value={extra} onChange={e=>setExtra(e.target.value)}/></label>
       <button disabled={job.busy||target<1} onClick={()=>preview("起草节拍")}>起草本章节拍</button>
       {raw && <section className="stack"><h3>本次节拍草案</h3><details open><summary>模型原文（含整体设计与需要你拍板）</summary><pre className="source">{raw}</pre></details>
         {proposal && <><label>第 {proposal.chapter} 章章名<input value={proposal.title} onChange={e=>setProposal({...proposal,title:e.target.value})}/></label>
           <label>章末钩子<textarea value={proposal.hook} onChange={e=>setProposal({...proposal,hook:e.target.value})}/></label>
           {proposal.beats.map((b,i)=><label key={i}>第 {i+1} 场节拍<textarea rows={9} value={b} onChange={e=>setProposal({...proposal,beats:proposal.beats.map((v,j)=>j===i?e.target.value:v)})}/></label>)}
+          {!!proposal.required?.length && <p className={missingInBeats(proposal.beats,proposal.required).length?"notice":"hint"}>本章“必须包含”核对：{missingInBeats(proposal.beats,proposal.required).join("、")||"已全部列入节拍"}{missingInBeats(proposal.beats,proposal.required).length?" 尚未列入任何场景的“必须包含”。":""}</p>}
           <button className="primary" disabled={job.busy} onClick={()=>void job.work(async()=>{
             const r=await act({action:"adopt",...proposal});setRaw("");setProposal(null);router.refresh();go(proposal.chapter,r.ids[0]);job.setMessage("已采用节拍。");
           })}>采用这些节拍</button></>}</section>}

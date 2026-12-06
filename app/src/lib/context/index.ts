@@ -1,4 +1,6 @@
 import { readText, listDir } from "../store/index.ts";
+import { stringify } from "yaml";
+import { chapterPlan, chapterThreads, type ChapterPlan } from "../outline/fields.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { materialFiles, outlineFiles } from "./materials.ts";
 import { partsOf, StoreError } from "../store/paths.mjs";
@@ -38,7 +40,7 @@ function firstSections(text: string) {
 export async function assembleContext(id: string, req: ContextRequest, io?: Reader): Promise<Block[]> {
   return (await assemblePackage(id,req,io)).blocks;
 }
-export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase}> {
+export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[]}> {
   const reader = scopedReader(id, io);
   const { read, list } = reader;
   const root = bookRoot(id) + "/";
@@ -79,21 +81,35 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
   await addFiles("本书范文库", [root + "风格/范文库.md"]);
   await addFiles("本书设定稿", await materialFiles(reader, root + "设定", true, true));
   const scenes = [];
+  let plan:ChapterPlan|undefined,planFile="",planVolume="";
   for (const dir of await list(root + "正文")) {
     if (!dir.isDirectory() || !/^第\d+卷$/.test(dir.name)) continue;
+    if(beats && (await list(root+"正文/"+dir.name)).some(f=>f.name==="_章节.yaml")){
+      const file=root+"正文/"+dir.name+"/_章节.yaml";
+      const row=checkedYaml(await read(file)).toJS()?.章节?.find((r:ChapterPlan)=>Number(r.章)===chapter);
+      if(row){plan=chapterPlan(row,chapter);planFile=file;planVolume=dir.name;}
+    }
     for (const file of await materialFiles(reader, root + "正文/" + dir.name)) {
       const match = /\/(\d+)-(\d+)_(.+)\.md$/.exec(file);
       if (match && +match[1] <= chapter) scenes.push({ ch: +match[1], no: +match[2], id: +match[1] + "-" + +match[2], file, volume: dir.name });
     }
   }
   scenes.sort((a,b) => a.ch - b.ch || a.no - b.no);
-  const volume = scenes.find(s => s.ch===chapter)?.volume ?? ("第" + String(positive(meta.当前卷 ?? 1)).padStart(2, "0") + "卷");
+  const volume = planVolume || scenes.find(s => s.ch===chapter)?.volume || ("第" + String(positive(meta.当前卷 ?? 1)).padStart(2, "0") + "卷");
   const outlines = await outlineFiles(reader, root + "大纲", volume);
   if (outlines.upper.length) await addFiles("全书与部大纲", outlines.upper);
   await addFiles("卷大纲", outlines.volumes, (text, file) =>
     file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
   const memory = ["场景摘要","事实","伏笔","信息差"].map(n => root + "记忆/" + n + ".yaml");
-  const [summaries] = await addFiles("本书记忆", memory);
+  const [summaries,,foreshadow] = await addFiles("本书记忆", memory);
+  let required:string[]|undefined;
+  if(beats){
+    const threads=chapterThreads(plan??chapterPlan({},chapter),checkedYaml(foreshadow).toJS()??[]);
+    required=[...new Set(threads.map(t=>t.id))];
+    blocks.push(block(blocks.length+1,"本章章纲",[...(planFile?[planFile]:[]),memory[2]],
+      (plan?stringify(plan):"本章尚无章纲。")+"\n必须包含（分配到各场节拍）：\n"+
+      (threads.map(t=>t.action+" "+t.id+" · "+t.detail+"（"+t.source+"）").join("\n")||"无计划伏笔")));
+  }
   const recent = [...new Set(scenes.filter(s => s.ch < chapter).map(s => s.ch))].slice(req.options?.recent === 2 ? -2 : -3);
   const story: string[] = [], feedback: string[] = [], sources: string[] = [], feedbackFiles: string[] = [];
   const rows = checkedYaml(summaries).toJS();
@@ -126,6 +142,6 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     `${beat}\n请按以上节拍写场景 ${req.sceneId || chapter + "-1"}${title ? "《" + title + "》" : ""}。`;
   blocks.push(block(blocks.length+1, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
     instruction + (req.options?.extra ? "\n" + req.options.extra : "")));
-  return {blocks};
+  return {blocks,required};
 }
 

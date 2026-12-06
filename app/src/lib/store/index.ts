@@ -1,6 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { link, mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rmdir, stat, unlink } from "node:fs/promises";
 import { atomicWrite } from "./atomic.ts";
 import { checkedPath, getPaths, hasCode, StoreError, studioPath } from "./paths.mjs";
 import { nextStamp, stampPattern } from "./snapshots.mjs";
@@ -121,25 +121,68 @@ export async function restoreHistory(relPath: string, versionId: string, expecte
 
 export type FileChange = {file:string; before:string; after:string};
 // 预览持有文件原文。共用单文件保存队列，先核对整批（含只读条件），再逐文件原子发布。
-export function writeBatch(changes:FileChange[]) {
+export type BatchEntry = {file:string; before:string|null; after:string|null};
+export function writeBatch(changes:BatchEntry[], checkDirectories?:()=>Promise<void>,removeEmptyFolders:string[]=[]) {
   const save=pending.then(()=>withMessage("未能保存这批更改，请刷新后核对。",async()=>{
+    await checkDirectories?.();
+    if(new Set(changes.map(f=>f.file.toLowerCase())).size!==changes.length)throw new StoreError("同一位置出现两份修改，请重新预览。");
     const files=[];
     for(const change of changes){
       const target=await studioPath(change.file,change.before!==change.after);
-      const current=await readFile(target,"utf8").catch(e=>{if(!hasCode(e,"ENOENT"))throw e;});
+      const current=await readFile(target,"utf8").catch(e=>{if(!hasCode(e,"ENOENT"))throw e;return null;});
       if(current!==change.before)throw new StoreError("文件已变化，请刷新并重新预览；本批未写入："+change.file);
       if(change.before!==change.after)files.push({...change,target,dir:await historyDir(change.file)});
     }
-    const written:{target:string;after:string;before:string;version?:string}[]=[];
+    const written:{target:string;after:string|null;before:string|null;version?:string}[]=[];
+    const newFolders=new Set<string>();
+    const removedFolders:string[]=[];
     try {
       for(const f of files){
-        const version=await saveVersionedFile(f.target,f.dir,f.after,{content:f.before});
+        let version:string|undefined;
+        if(f.after===null && f.before!==null){
+          const ext=path.extname(f.target);
+          await mkdir(f.dir,{recursive:true});
+          const stamps=(await versions(f.dir,ext)).map(v=>v.slice(0,-ext.length));
+          version=path.join(f.dir,nextStamp(stamps)+ext);
+          await atomicWrite(version,f.before);
+          try{
+            if(await readFile(f.target,"utf8")!==f.before)throw new EditConflict();
+            await unlink(f.target);
+          }catch(e){await unlink(version);throw e;}
+        }else if(f.before===null && f.after!==null){
+          const folder=path.dirname(f.target),first=await mkdir(folder,{recursive:true});
+          if(first){
+            newFolders.add(first);
+            let dir=first;
+            for(const child of path.relative(first,folder).split(path.sep).filter(Boolean)){
+              dir=path.join(dir,child);newFolders.add(dir);
+            }
+          }
+          await atomicWrite(f.target,f.after,async(temp,dest)=>{await link(temp,dest);await unlink(temp);});
+        }else if(f.after!==null && f.before!==null){
+          version=await saveVersionedFile(f.target,f.dir,f.after,{content:f.before});
+        }
         written.push({...f,version});
       }
+      for(const rel of removeEmptyFolders){
+        const folder=await studioPath(rel,true);
+        try{await rmdir(folder);removedFolders.push(folder);}
+        catch(e){
+          if(hasCode(e,"ENOTEMPTY"))throw new StoreError("卷目录里还有其他文件，不能安全删除，未改动原稿。");
+          if(!hasCode(e,"ENOENT"))throw e;
+        }
+      }
     }catch(e){
-      for(const f of written.reverse())if(await readFile(f.target,"utf8")===f.after){
-        await atomicWrite(f.target,f.before);
+      for(const folder of removedFolders.reverse())await mkdir(folder,{recursive:true});
+      for(const f of written.reverse()){
+        const current=await readFile(f.target,"utf8").catch(err=>{if(!hasCode(err,"ENOENT"))throw err;return null;});
+        if(current!==f.after)continue;
+        if(f.before===null) await unlink(f.target);
+        else await atomicWrite(f.target,f.before);
         if(f.version)await unlink(f.version);
+      }
+      for(const dir of [...newFolders].sort((a,b)=>b.length-a.length)){
+        await rmdir(dir).catch(err=>{if(!hasCode(err,"ENOTEMPTY")&&!hasCode(err,"ENOENT"))throw err;});
       }
       throw e;
     }

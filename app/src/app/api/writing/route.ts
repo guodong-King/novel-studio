@@ -15,6 +15,10 @@ import type { Decisions } from "../../../lib/postwrite/plan";
 import { writeBatch } from "../../../lib/store";
 import { previewHints, generateHints, commitHints } from "../../../lib/writing-hints/workflow";
 import type { HintEdit } from "../../../lib/writing-hints/formats";
+import { openOutline,snapshotFor,previewExpansion,generateExpansion,reviewExpansion,commitExpansion } from "../../../lib/outline/planning";
+import { editNode } from "../../../lib/outline/edit";
+import { structure } from "../../../lib/outline/structure";
+import type { Scope,Proposal,State } from "../../../lib/outline/fields";
 
 function subscriptionChoice(value:unknown) {
   if(value===undefined || value==="") return undefined;
@@ -77,6 +81,18 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "outlineLoad":return openOutline(book);
+    case "outlineEdit":case "outlineStructure":{
+      const s=snapshotFor(book,inputText(b.snapshot)),key=inputText(b.key);
+      if(b.action==="outlineEdit")await editNode(s,key,b.command as Parameters<typeof editNode>[2]);
+      else await structure(s,key,b.command as Parameters<typeof structure>[2]);
+      return openOutline(book);
+    }
+    case "expandPreview":return previewExpansion(book,inputText(b.snapshot),inputText(b.key),b.scope as Scope,subscriptionChoice(b.channel),
+      {model:inputText(b.model,""),effort:inputText(b.effort,"")},b.revise as Parameters<typeof previewExpansion>[6]);
+    case "expandSend":return generateExpansion(book,inputText(b.id),jobId(),req.signal);
+    case "expandReview":return reviewExpansion(book,inputText(b.id),b.rows as Proposal[],b.state as State);
+    case "expandCommit":await commitExpansion(book,inputText(b.token));return openOutline(book);
     case "hintPreview": {
       if (!Array.isArray(b.levels) || !b.levels.every(l=>typeof l==="string")) throw new StoreError("请选择起草层级。");
       const r=b.revise as Record<string,unknown>|undefined;
