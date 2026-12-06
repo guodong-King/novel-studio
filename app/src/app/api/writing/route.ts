@@ -1,6 +1,8 @@
 import { jsonBody, inputText, apiError } from "../../../lib/http";
 import { previewMigration,generateMigration,reviewMigration,commitMigration } from "../../../lib/migrate-v3/workflow";
 import type { TaskKind } from "../../../lib/migrate-v3/tasks";
+import { previewSummary,generateSummary,reviewSummary,commitSummary } from "../../../lib/summaries/workflow";
+import type { SummaryKind } from "../../../lib/summaries/catalog";
 import { StoreError } from "../../../lib/store/paths.mjs";
 import { bookRoot } from "../../../lib/store/library";
 import { readSettings, saveSettings, resolveModel, type Settings } from "../../../lib/model/settings";
@@ -55,6 +57,7 @@ function annotationInput(input:unknown):AnnotationChange {
   }
   throw new StoreError("批注操作无效，请重新选择。");
 }
+
 async function action(req: Request) {
   const b = await jsonBody(req);
   const jobId = () => {
@@ -90,6 +93,10 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "summaryPreview":return previewSummary(book,inputText(b.kind) as SummaryKind,inputText(b.key));
+    case "summaryGenerate":return generateSummary(book,inputText(b.id),jobId(),req.signal);
+    case "summaryReview":return reviewSummary(book,inputText(b.id),b.fields as Record<string,string>);
+    case "summaryCommit":await commitSummary(book,inputText(b.id),inputText(b.token));return {};
     case "migrationPreview":return previewMigration(book,inputText(b.kind) as TaskKind,inputText(b.key));
     case "migrationGenerate":return generateMigration(book,inputText(b.id),jobId(),req.signal);
     case "migrationReview":return reviewMigration(book,inputText(b.id),b.fields as Record<string,string>,b.reject===true);

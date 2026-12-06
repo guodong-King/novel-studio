@@ -10,7 +10,7 @@ export type Scope="只限本书"|"所有作品";
 export interface Rule {source:string;scope:Scope;target:string;reason:string;original:string;revised:string}
 export const auditKeys=["检查项","位置","问题","依据","程度","修改方向"] as const;
 export type AuditRow=Record<typeof auditKeys[number],string>&{"#"?:string};
-export type Audit={rows:AuditRow[];summary:string};
+export type Audit={rows:AuditRow[];summary:string;passed?:boolean};
 export const postPurposes=["记忆抽取","规则回写","按章审校"] as const;
 export type PostPurpose=typeof postPurposes[number];
 export function eligibleRows(result:string){return parseResult(result).filter(r=>r[3].trim() && !/^[-—–－]+$/.test(r[3].trim()));}

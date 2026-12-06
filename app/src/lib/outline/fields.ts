@@ -48,7 +48,7 @@ export type Kind="全书"|"部"|"卷"|"章"|"场";
 export type OutlineNode={
   key:string;kind:Kind;n:number;title:string;state:State;display:string;file:string;body:string;children:OutlineNode[];
   words:number;passed:number;total:number;started:boolean;due:string[];volume:number;part:number;chapter:number;
-  plan?:ChapterPlan;remarks?:string;audit?:string;threads?:ReturnType<typeof chapterThreads>;sceneStatus?:string;sceneId?:string;present:boolean;
+  plan?:ChapterPlan;remarks?:string;audit?:string;auditPassed?:boolean;threads?:ReturnType<typeof chapterThreads>;sceneStatus?:string;sceneId?:string;present:boolean;
 };
 export function flatten(node:OutlineNode):OutlineNode[] {return [node,...node.children.flatMap(flatten)];}
 export function volumeRules(body:string) {

@@ -1,17 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { fieldProposals } from "../postwrite/field-proposal.ts";
 import { stringify } from "yaml";
 import { bookMetadata,manuscript } from "../manuscript.ts";
 import { bookRoot,checkedYaml,documentPath } from "../store/library.ts";
-import { readText,writeBatch,type FileChange } from "../store/index.ts";
+import { readText,type FileChange } from "../store/index.ts";
 import { readOptional } from "../impact/records.ts";
 import { StoreError } from "../store/paths.mjs";
 import { scopedBlock,inBookContext } from "../context/scope.ts";
 import { fillTemplate } from "../context/index.ts";
 import { findScene } from "../desk/index.ts";
-import { readSettings,resolveModel } from "../model/settings.ts";
-import { writingAccount } from "../model/codex-account.ts";
-import { exclusive,loggedCall } from "../model/index.ts";
-import { differences } from "../postwrite/plan.ts";
 import { setField,insertEntry } from "../postwrite/yaml.ts";
 import { chapterFields,chapterMaterials,chapterSummary,chapterTemplate } from "../summaries/chapter.ts";
 import { taskKinds,taskFile,targetNames,type TaskKind,type MigrationTask } from "./tasks.ts";
@@ -71,40 +67,12 @@ const materials=inBookContext(async function(book:string,kind:TaskKind,key:strin
   return {kind,key,tasks,taskSource,taskIndex,target,before,index,blocks,guards,bodies,chapter,meta};
 });
 type Base=Awaited<ReturnType<typeof materials>>;
-type Session={book:string;time:number;base:Base;model:ReturnType<typeof resolveModel>;home:string;draft?:Fields;plan?:{token:string;files:FileChange[]}};
-const state=globalThis as typeof globalThis & {migrationDrafts?:Map<string,Session>};
-const sessions=state.migrationDrafts??=new Map<string,Session>();
-function session(book:string,id:string){
-  const p=sessions.get(id);
-  if(!p || p.book!==book || Date.now()-p.time>3600000)throw new StoreError("提案已过期，请重新预览。");
-  return p;
-}
+const proposals=fieldProposals("迁移补录");
+export const {generate:generateMigration,review:reviewMigration,commit:commitMigration}=proposals;
 export async function previewMigration(book:string,kind:TaskKind,key:string){
-  const [base,settings]=await Promise.all([materials(book,kind,key),readSettings()]);
-  const model=resolveModel(settings,"迁移补录",base.meta,undefined,{effort:"medium"});
-  const notice=model.channel==="codex"?(await writingAccount(settings.Codex专用目录)).notice:"";
-  for(const [id,s] of sessions)if(Date.now()-s.time>3600000)sessions.delete(id);
-  if(sessions.size>=32)sessions.delete(sessions.keys().next().value!);
-  const id=randomUUID();sessions.set(id,{book,time:Date.now(),base,model,home:settings.Codex专用目录});
-  return {id,blocks:base.blocks,...model,notice};
-}
-export function generateMigration(book:string,id:string,job:string,signal?:AbortSignal){
-  return exclusive(job,async stop=>{
-    const p=session(book,id);
-    if(p.draft)throw new StoreError("这份草稿已生成，请查看提案。");
-    if(p.model.channel==="codex" && p.home!==(await readSettings()).Codex专用目录)throw new StoreError("写作专用目录已更改，请重新预览。");
-    const {text}=await loggedCall({book,purpose:"迁移补录",...p.model,blocks:p.base.blocks},stop);
-    const src=text.trim().replace(/^```(?:ya?ml)?\s*\n([\s\S]*?)\n```$/i,"$1");
-    const parsed=checkedYaml(src).toJS(),draft:Fields={};
-    for(const k of fieldsFor(p.base.kind)){
-      const v=parsed?.[k];
-      if(!parsed || !(k in Object(parsed)) || (v!=null && typeof v!=="string" && !(k==="别名"&&Array.isArray(v)&&v.every(s=>typeof s==="string"))))
-        throw new StoreError("模型没有按要求给出「"+k+"」，可在调用日志查看原答后重试。");
-      draft[k]=Array.isArray(v)?v.join("、"):v??"";
-    }
-    p.draft=draft;
-    return {draft,evidence:typeof parsed.依据==="string"?parsed.依据:""};
-  },signal);
+  const b=await materials(book,kind,key);
+  return proposals.preview({book,purpose:kind==="章摘要"?kind:"迁移补录",meta:b.meta,blocks:b.blocks,fields:fieldsFor(kind),
+    changes:(fields,reject)=>migrationChanges(b,fields,reject)});
 }
 function editTarget(b:Base,fields:Fields) {
   for(const k of fieldsFor(b.kind))if(typeof fields?.[k]!=="string")throw new StoreError("请核对提案字段。");
@@ -126,19 +94,11 @@ function editTarget(b:Base,fields:Fields) {
   for(const [k,v] of Object.entries(values))after=setField(after,[b.index],k,v);
   return after;
 }
-export function reviewMigration(book:string,id:string,fields:Fields,reject=false){
-  const p=session(book,id),b=p.base;p.plan=undefined;
-  if(!p.draft)throw new StoreError("请先生成草稿。");
+function migrationChanges(b:Base,fields:Fields,reject:boolean){
   const files:FileChange[]=[{file:b.tasks,before:b.taskSource,after:setField(b.taskSource,[b.taskIndex],"状态",reject?"不采纳":"已确认")}];
   if(!reject){
     const after=editTarget(b,fields);checkedYaml(after);
     files.push({file:b.target,before:b.before,after},...Object.entries(b.guards).map(([file,before])=>({file,before,after:before})));
   }
-  const token=randomUUID();p.plan={token,files};
-  return {token,diffs:differences(files)};
-}
-export async function commitMigration(book:string,id:string,token:string){
-  const p=session(book,id);
-  if(!p.plan || p.plan.token!==token)throw new StoreError("请重新查看差异后确认。");
-  await writeBatch(p.plan.files);sessions.delete(id);
+  return files;
 }

@@ -4,9 +4,11 @@ export const effortNames = {low:"低（low）",medium:"中（medium）",high:"�
 export type Effort = keyof typeof effortNames;
 export const codexWritingModel = "gpt-6.2-astra";
 export const codexTestModel = "gpt-6-luna";
-export const purposeDefaults = {正文:"high",节拍:"high",局部修改:"high",反馈结果:"medium",抽取:"medium",规则回写:"medium",按章审校:"high",影响分析:"medium",写作暗示起草:"high",展开章纲:"high",展开部卷:"high",方案生成:"high",人物推演:"high",反套路检查:"high",结构评估:"high",收敛:"high",测试:"low"} as const;
+export const purposeDefaults = {正文:"high",章摘要:"medium",卷摘要:"medium",部快照:"high",全书梗概:"high",节拍:"high",局部修改:"high",反馈结果:"medium",抽取:"medium",规则回写:"medium",按章审校:"high",影响分析:"medium",写作暗示起草:"high",展开章纲:"high",展开部卷:"high",方案生成:"high",人物推演:"high",反套路检查:"high",结构评估:"high",收敛:"high",测试:"low"} as const;
 export type EffortSettings = Record<keyof typeof purposeDefaults,Effort>;
 export function effortPurpose(purpose:string):keyof EffortSettings {
+  if(purpose==="章摘要"||purpose==="卷摘要"||purpose==="部快照"||purpose==="全书梗概")return purpose;
+  if(purpose==="场景摘要")return "抽取";
   if(purpose==="影响分析" || purpose==="方案生成" || purpose==="人物推演" || purpose==="反套路检查" || purpose==="结构评估" || purpose==="收敛")return purpose;
   if(purpose==="生成正文")return "正文";
   if(purpose==="起草节拍")return "节拍";

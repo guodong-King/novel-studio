@@ -8,16 +8,19 @@ import { readLedgers,columns,ledgerMarkdown,originScenes,hookState,extraLedgers,
 import { documentHref } from "../../../../components/library-tree";
 import { MigrationTasks } from "../../../../components/migration-tasks";
 import { migrationTasks } from "../../../../lib/migrate-v3/workflow";
+import { SummaryLedger } from "../../../../components/summary-ledger";
+import { summaryLedger } from "../../../../lib/summaries/workflow";
 
 export default async function Ledger({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{at?:string;scene?:string;subject?:string;state?:string;markdown?:string}>}){
   const {id}=await params,base="/books/"+id,q=await searchParams;
   const {title,meta}=await bookView(id),versioned=Number(meta.记忆版本)===3;
-  const [tables,pending,tasks]=await Promise.all([readLedgers(id,versioned),pendingExplanations(id),migrationTasks(id)]);
+  const [tables,pending,tasks,summaries]=await Promise.all([readLedgers(id,versioned),pendingExplanations(id),migrationTasks(id),versioned?summaryLedger(id):[]]);
   const available=versioned?(await deskIndex(id)).flatMap(ch=>ch.scenes.map(s=>s.id)):[];
   const names=[...ledgers,...(versioned?extraLedgers:[])];
   const scenes=[...new Set(names.flatMap(k=>tables[k]!.flatMap(row=>originScenes(k,row))))].sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
   const md=q.markdown?ledgerMarkdown(title,tables,typeof meta.主角==="string"?meta.主角:undefined):"";
   return <main className="document-page stack"><nav className="desk-nav"><a href={base}>← 作品页</a><a href={base+"/search"}>全书搜索</a></nav><h1>《{title}》记忆台账</h1>
+    {versioned&&<SummaryLedger book={id} items={summaries}/>}
     <MigrationTasks book={id} items={tasks}/>
     <section className="panel"><h2>待后文解释</h2>{pending.length?<ul>{pending.map((note,i)=><li key={i}>{note}</li>)}</ul>:<p>目前没有待解释的设定变更。</p>}</section>
     <form className="model-choices"><label>出处场景<select name="scene" defaultValue={q.scene}><option value="">全部场景</option>{scenes.map(s=><option key={s}>{s}</option>)}</select></label>

@@ -20,6 +20,7 @@ import { channels } from "../src/lib/model/index.ts";
 import { emptyMeta,usage } from "../src/lib/model/types.ts";
 import { readText,writeText,listHistory } from "../src/lib/store/index.ts";
 import { sceneContent,sceneParts } from "../src/lib/desk/format.ts";
+import { summaryLedger } from "../src/lib/summaries/workflow.ts";
 import { parseFeedback } from "../src/lib/desk/feedback.ts";
 
 const studio=fileURLToPath(new URL("../../studio/",import.meta.url)),book="harbor",root="books/"+book+"/";
@@ -103,6 +104,7 @@ test("抽取替身经预览、逐条选择、差异确认才写四种操作、�
   assert.match(choose(bad,accepted).errors.join(),/正文中找不到/);
   const review=choose(items,accepted);assert.ok(review.token);assert.equal(parse(await read(reg)).length,2);
   await commitPost(book,p.id,review.token);
+  assert.equal((await summaryLedger(book)).find(r=>r.kind==="场景摘要"&&r.key==="2-1").status,"已生成","记抽取日期不能使刚确认的场景摘要立即过期");
   const rows=parse(await read(factFile)),[old,corrected,expired,added,next]=rows;
   assert.equal(old.生效止,"2-1");assert.equal(next.取代,old.ID);assert.equal(next.主体,"许砚");
   assert.equal(added.主体,"铜灯");assert.equal(added.生效起,"2-1");assert.deepEqual(added.出处,["2-1"]);

@@ -3,6 +3,7 @@ import { materialFiles, outlineFiles } from "../context/materials.ts";
 import { scopedBlock,inBookContext } from "../context/scope.ts";
 import { type Block } from "../context/payload.ts";
 import { ledgers } from "../postwrite/formats.ts";
+import { writingSummaries } from "../summaries/context.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 import { hintPurpose, mysteryPath, type HintProposal } from "./formats.ts";
@@ -29,7 +30,10 @@ export const hintContext=inBookContext(async function (book:string,levels:string
   await append("设定全文（含各层真相）",await materialFiles(io,root+"/设定",true,true));
   await append("全书与当前部大纲",plans.upper);
   await append("卷大纲",plans.volumes);
-  await append("四张记忆台账",ledgers.map(n=>root+"/记忆/"+n+".yaml"));
+  if(Number(meta.记忆版本)===3){
+    await append("本书记忆台账",ledgers.filter(n=>n!=="场景摘要").map(n=>root+"/记忆/"+n+".yaml"));
+    blocks.push((await writingSummaries(book,meta,Number(meta.当前卷),undefined,blocks.length+1)).block);
+  }else await append("四张记忆台账",ledgers.map(n=>root+"/记忆/"+n+".yaml"));
   let task="只为以下层级各起草一条写作暗示："+levels.join("、")+"。";
   if (revision) {
     const p=revision.previous;

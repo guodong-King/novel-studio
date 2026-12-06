@@ -38,6 +38,7 @@
 .result-editor td:first-child { width:4em; }
 .result-editor td:last-child { width:5em; }
 .hint blockquote { margin:0; max-height:12em; overflow:auto; }
+.stale-summary { display:block; margin:.5rem 0; background:#fff2bf; color:#654900; border-left:3px solid #b48412; padding:.5rem .8rem; }
 .annotated-body { position:relative; min-width:0; }
 .annotated-body > small { display:block; margin-bottom:.7rem; }
 .annotated-range { color:inherit; background:#f6eac1; border-bottom:1px solid #c59d43; cursor:pointer; }

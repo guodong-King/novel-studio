@@ -66,7 +66,7 @@ export function buildPlan(base:PostBase,model:string,rules:Rule[],decision:Decis
     const audit=decision.audit;
     if(!audit?.summary?.trim()||!Array.isArray(audit.rows) || !audit.rows.every(r=>auditKeys.every(k=>typeof r[k]==="string" && r[k].trim())))throw new StoreError("请核对问题表并填写总评。");
     const doc=checkedYaml(sources[base.index]).toJS(),idx=doc.章节.findIndex((r:{章:number})=>Number(r.章)===req.chapter);
-    const next={日期:date,模型:model,问题:audit.rows.map((r,i)=>({...((r["#"] && r["#"]!==String(i+1))?{"#":r["#"]}:{}),...Object.fromEntries(auditKeys.map(k=>[k,r[k]]))})),总评:audit.summary};
+    const next={日期:date,模型:model,...(audit.passed===true?{通过:true}:{}),问题:audit.rows.map((r,i)=>({...((r["#"] && r["#"]!==String(i+1))?{"#":r["#"]}:{}),...Object.fromEntries(auditKeys.map(k=>[k,r[k]]))})),总评:audit.summary};
     changed.set(base.index,setField(sources[base.index],["章节",idx],"按章审校",next));
     checks.push({file:base.index,before:doc.章节[idx].按章审校,after:next});
     // 不仅章表，预览时已通过的每个定稿也必须仍是原版本。

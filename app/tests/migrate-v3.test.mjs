@@ -96,11 +96,11 @@ test("迁移演练：47 条对账、原件/正文/注释、模板隔离、重复
   assert.deepEqual(await listHistory(root+scene),history);assert.deepEqual(await listLogs("wugang"),[]);
 });
 
-test("四类迁移提案用抽取模型和日志；编辑、拒绝、原句校验、来源变更及版本留存",async t=>{
+test("迁移章摘要用正文模型、其他补录用抽取模型；编辑、拒绝、原句校验、来源变更及版本留存",async t=>{
   await fixture(t);await migrateWugangV3();
   let answer="";
   t.mock.method(channels.claude,"call",async c=>{
-    assert.equal(c.model,"sonnet");assert.equal(c.effort,"medium");
+    assert.equal(c.model,c.purpose==="章摘要"?"opus":"sonnet");assert.equal(c.effort,"medium");
     return {text:answer,usage:usage(c,answer),meta:emptyMeta()};
   });
   async function draft(kind,key,modelFields){

@@ -9,6 +9,7 @@ import { partsOf, StoreError } from "../store/paths.mjs";
 import { positive, sceneNumber, sceneParts } from "../desk/format.ts";
 import { scopedBlock, contextPath, inBookContext } from "../context/scope.ts";
 import { type Block, type Purpose } from "./payload.ts";
+import { writingSummaries } from "../summaries/context.ts";
 
 import { findSceneFile } from "../desk/scene-file.ts";
 import { requireReview, reviewBase, type ReviewBase } from "../desk/review.ts";
@@ -113,7 +114,7 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   let plan:ChapterPlan|undefined,planFile="",planVolume="";
   for (const dir of await list(root + "正文")) {
     if (!dir.isDirectory() || !/^第\d+卷$/.test(dir.name)) continue;
-    if(beats && (await list(root+"正文/"+dir.name)).some(f=>f.name==="_章节.yaml")){
+    if((beats || Number(meta.记忆版本)===3) && (await list(root+"正文/"+dir.name)).some(f=>f.name==="_章节.yaml")){
       const file=root+"正文/"+dir.name+"/_章节.yaml";
       const row=checkedYaml(await read(file)).toJS()?.章节?.find((r:ChapterPlan)=>Number(r.章)===chapter);
       if(row){plan=chapterPlan(row,chapter);planFile=file;planVolume=dir.name;}
@@ -134,15 +135,28 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   });
   await addFiles("卷大纲", outlines.volumes, (text, file) =>
     file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
-  const memory = ["场景摘要","事实","伏笔","信息差",...(Number(meta.记忆版本)===3?["故事时间","章摘要","实体"]:[])].map(n => root + "记忆/" + n + ".yaml");
-  const [summaries,,foreshadow] = await addFiles("本书记忆", memory);
+  const versioned=Number(meta.记忆版本)===3;
+  const names=versioned?["事实","伏笔","信息差","故事时间","实体"]:["场景摘要","事实","伏笔","信息差"];
+  const memory=names.map(n=>root+"记忆/"+n+".yaml");
+  const memoryText=await addFiles("本书记忆",memory);
+  const foreshadow=memoryText[names.indexOf("伏笔")],clueFile=memory[names.indexOf("伏笔")];
+  const summaries=versioned?"[]":memoryText[0];
+  const selected=versioned?await writingSummaries(id,meta,Number(volume.slice(1,-1)),chapter,blocks.length+1):null;
+  if(selected)blocks.push(selected.block);
   let required:string[]|undefined;
   if(beats){
     const threads=chapterThreads(plan??chapterPlan({},chapter),checkedYaml(foreshadow).toJS()??[]);
     required=[...new Set(threads.map(t=>t.id))];
-    blocks.push(block(blocks.length+1,"本章章纲",[...(planFile?[planFile]:[]),memory[2]],
+    blocks.push(block(blocks.length+1,"本章章纲",[...(planFile?[planFile]:[]),clueFile],
       (plan?stringify(plan):"本章尚无章纲。")+"\n必须包含（分配到各场节拍）：\n"+
       (threads.map(t=>t.action+" "+t.id+" · "+t.detail+"（"+t.source+(t.pending?"；尚未在正文埋设":"")+"）").join("\n")||"无计划伏笔")));
+  }
+  if(versioned){
+    const ledger=checkedYaml(foreshadow).toJS();
+    const recoveries=chapterThreads(plan??chapterPlan({},chapter),ledger).filter(t=>t.action==="回收");
+    const quotes=recoveries.map(t=>ledger.find((row:{ID:string})=>row.ID===t.id)).filter(row=>row?.埋设原文);
+    if(quotes.length)blocks.push({...block(blocks.length+1,"本章回收伏笔的埋设原文",[clueFile],
+      quotes.map(r=>r.ID+"（"+r.埋设+"）\n"+r.埋设原文).join("\n\n")),required:true});
   }
   const recent = [...new Set(scenes.filter(s => s.ch < chapter).map(s => s.ch))].slice(req.options?.recent === 2 ? -2 : -3);
   const story: string[] = [], feedback: string[] = [], sources: string[] = [], feedbackFiles: string[] = [];
@@ -156,7 +170,7 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   if (story.length) sources.push(memory[0]);
   let targetFile = "", beat = "", title = "";
   for (const scene of scenes) {
-    if (scene.ch < chapter && !recent.includes(scene.ch)) continue;
+    if (selected?.sealedVolumes.has(Number(scene.volume.slice(1,-1))) || scene.ch < chapter && !recent.includes(scene.ch)) continue;
     const parsed = sceneParts(await read(scene.file));
     if (scene.id === req.sceneId) {
       targetFile = scene.file;

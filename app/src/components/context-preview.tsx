@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { payload, type Block } from "../lib/context/payload";
 import { channelNames, effortNames, type ChannelId, type Effort } from "../lib/model/channel-info";
 import type { Consent, Isolation } from "../lib/context/isolation";
+import { SummaryWarning } from "./summary-warning";
 export interface Preview { isolation?:Isolation; id:string;blocks:Block[];model:string;window:number;channel:ChannelId;effort?:Effort;notice?:string }
 export function ContextPreview({view,busy,recent,send,close,shorten,fixedMaterials,book,restore,readOnly,sendLabel="确认发送",closeLabel="返回写作台"}:{view:Preview;busy:boolean;recent?:number;
   book?:string; restore?:(levels:string[],whole:boolean)=>void;readOnly?:boolean; send:(selected:number[],consent?:Consent)=>void;close:()=>void;shorten?:()=>void;fixedMaterials?:boolean;sendLabel?:string;closeLabel?:string}) {
@@ -22,6 +23,8 @@ export function ContextPreview({view,busy,recent,send,close,shorten,fixedMateria
         {info.hidden.map(level=><label key={level} className="check-row"><input type="checkbox" disabled={busy} checked={info.restored.includes(level)} onChange={e=>restore?.(e.target.checked?[...info.restored,level]:info.restored.filter(l=>l!==level),false)}/>{level} 恢复全文</label>)}</div>}
       {info && b.number===info.outlineBlock && <div className="hint">{info.whole?"核心谜团已手动恢复全文":"已按真相隔离替换为写作暗示（核心谜团整节省略）"}
         <label className="check-row"><input type="checkbox" disabled={busy} checked={info.whole} onChange={e=>restore?.(e.target.checked?info.hidden:[],e.target.checked)}/>恢复核心谜团和各层全文</label></div>}
+      {b.summaryNotes?.map(line=><p className="block-source" key={line}>{line}</p>)}
+      <SummaryWarning block={b}/>
       <small className="block-source">{b.sources.join("、") || "本次指令"}</small>
       {b.missing.length>0 && <p className="notice">变量未填：{b.missing.join("、")}</p>}
       <details><summary>查看{b.number===1?"系统指令":"全文"}</summary><pre className="source">{b.text}</pre></details></div>)}

@@ -4,6 +4,8 @@ import { scopedBlock,inBookContext } from "../context/scope.ts";
 import { workshopTarget } from "../workshop/proposals.ts";
 import { stepPrompt,checkFile,promptFile } from "../workshop/progress.ts";
 import { materialFiles } from "../context/materials.ts";
+import { summaryContext } from "../summaries/context.ts";
+import { summaryFile } from "../summaries/catalog.ts";
 import { checkedYaml } from "../store/library.ts";
 import { readText } from "../store/index.ts";
 import { hasCode,StoreError } from "../store/paths.mjs";
@@ -86,7 +88,11 @@ export const assembleRoom=inBookContext(async function(book:string,sess:Session,
     if(parent)relatives.push(...parent.children.filter(n=>n!==node));
     while(parent){relatives.unshift(parent);const child=parent;parent=s.all.find(p=>p.children.includes(child));}
     add("上级与同级大纲",relatives.filter(n=>n.file).map(n=>s.root+"/"+n.file),relatives.map(nodeText).join("\n\n")||"没有上级或同级。");
-    await fileBlock("台账",await materialFiles(scopedReader(book),s.root+"/记忆",true,true));
+    const memory=await materialFiles(scopedReader(book),s.root+"/记忆",true,true);
+    if(Number(meta.记忆版本)===3){
+      await fileBlock("台账",memory.filter(f=>!summaryFile(f)));
+      blocks.push((await summaryContext(s,meta,{part:node.part,planning:true},blocks.length+1)).block);
+    }else await fileBlock("台账",memory);
     add("当前节点",node.file?[s.root+"/"+node.file]:[],nodeText(node));
     add("本会话已有轮次与作者决定",sessionPath?[sessionPath]:[],yaml({轮次:sess.轮次.map(r=>({工具:r.工具,通道:r.通道,方向:r.本轮方向,约束:r.本轮约束,追问对象:r.追问对象,追问:r.追问,原文:r.原文})),作者记录:sess.作者记录}));
   }else if(tool==="人物推演"){
@@ -102,13 +108,18 @@ export const assembleRoom=inBookContext(async function(book:string,sess:Session,
   }else if(tool==="结构评估"){
     const vols=scopeVolumes(node),spans=vols.map(volumeSpan);
     const summary=s.root+"/记忆/场景摘要.yaml",reveal=s.root+"/设定/谜团揭示.yaml";
-    const summaries:Summary[]=checkedYaml(await optionalText(summary)??"[]").toJS()??[];
-    const local=summaries.filter(r=>spans.some(span=>span&&Number(String(r.场景).split("-")[0])>=span.first&&Number(String(r.场景).split("-")[0])<=span.last));
+    const versioned=Number(meta.记忆版本)===3;
+    const summaries:Summary[]=versioned?[]:checkedYaml(await optionalText(summary)??"[]").toJS()??[];
+    let local=summaries.filter(r=>spans.some(span=>span&&Number(String(r.场景).split("-")[0])>=span.first&&Number(String(r.场景).split("-")[0])<=span.last));
     const layers=await optionalText(reveal)??"[]",docs=[...new Set([node,...vols])];
     add("评估范围的大纲",docs.map(n=>s.root+"/"+n.file),docs.map(nodeText).join("\n\n"));
     const chapters=vols.flatMap(v=>v.children);
     add("章纲", [...new Set(chapters.map(c=>s.root+"/"+c.file))],yaml(chapters.map(c=>c.plan)));
-    add("已写场景摘要（不含正文）",[summary],yaml(local));
+    if(versioned){
+      const selected=await summaryContext(s,meta,{part:node.part,planning:true,volumes:vols.map(v=>v.n)},blocks.length+1);
+      blocks.push(selected.block);
+      local=selected.sceneIds.map(场景=>({场景}));
+    }else add("已写场景摘要（不含正文）",[summary],yaml(local));
     add("伏笔账本",[s.root+"/"+ledgerFile],s.sources.get(ledgerFile)??"[]");add("谜团揭示表全文",[reveal],layers);
     report=structureReport(node,chars.map(nameOf),s.ledger,checkedYaml(layers).toJS()??[],local);
     add("代码计算的结构报告",chapters.flatMap(c=>c.children.filter(n=>n.present).map(n=>s.root+"/"+n.file)),report);

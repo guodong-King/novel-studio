@@ -115,7 +115,11 @@ export function checkPost(book:string,id:string,decisions:Decisions){
 export async function commitPost(book:string,id:string,token:string){
   const p=session(book,id),plan=p.plan;
   if(!plan || plan.token!==token)throw new StoreError("请先核对最新差异。");
-  const result=await writeSettingBatch(book,plan.files,{reason:"作者确认"+p.base.req.purpose+"提案"});
+  // 只记抽取/回写日期，不让这个管理字段变成一版新正文。
+  const stamp=p.base.modified;
+  const files=plan.files.map(f=>f.file===p.base.sceneFile && stamp!==undefined?
+    {...f,preserveTimes:{mtime:stamp/1000,atime:stamp/1000}}:f);
+  const result=await writeSettingBatch(book,files,{reason:"作者确认"+p.base.req.purpose+"提案"});
   sessions.delete(id);return result;
 }
 export async function savedAudit(book:string,sceneId:string){

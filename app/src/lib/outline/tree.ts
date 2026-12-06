@@ -94,6 +94,7 @@ async function outlineTree(book:string,headersOnly:boolean) {
       c.present=!!row;c.chapter=num;c.volume=n;c.part=v.part;c.plan=chapterPlan(row??{},num);c.state=stateOf(row?.状态);
       c.remarks=String(row?.备注??"");
       c.audit=row?.按章审校?(typeof row.按章审校==="string"?row.按章审校:stringify(row.按章审校)):"";
+      c.auditPassed=row?.按章审校==="已通过" || row?.按章审校?.通过===true || row?.按章审校?.状态==="已通过";
       c.threads=chapterThreads(c.plan,ledger);
       const ids=new Set<string>([...(row?.场景??[]).map(String),...[...scenes.values()].filter(s=>s.chapter===num).map(s=>s.sceneId!)]);
       for(const id of ids){
