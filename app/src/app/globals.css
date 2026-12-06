@@ -1,3 +1,4 @@
+.leak-warning { color: #981f27; border-left: 3px solid #ba3540; background: #fff4f4; padding: 0.75rem 1rem; }
 :root {
   color-scheme: light;
   --paper: #f7f6f1;

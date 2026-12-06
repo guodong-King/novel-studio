@@ -38,8 +38,11 @@ export function ledgerMarkdown(title:string,tables:Tables,hero="主角"){
 }
 export interface Hit{file:string;scene:string;section:string;line:number;left:string;right:string}
 export async function searchBook(book:string,query:string){
-  const hits:Hit[]=[],root=bookRoot(book);
-  if(!query.trim())return hits;
+  return (await searchTerms(book,[query])).map(({term:_term,...hit})=>hit);
+}
+export async function searchTerms(book:string,terms:string[]){
+  const hits:(Hit&{term:string})[]=[],root=bookRoot(book),queries=[...new Set(terms.filter(t=>t.trim()))];
+  if(!queries.length)return hits;
   function scan(file:string,raw:string){
     const m=/^正文\/[^/]+\/(\d+)-(\d+)_/.exec(file);
     const scene=m?+m[1]+"-"+ +m[2]:"";
@@ -56,11 +59,11 @@ export async function searchBook(book:string,query:string){
       regions.push({name:"正文",at:header.length,end:header.length+(marks[0]?.index??rest.length)});
       marks.forEach((h,i)=>regions.push({name:h[1],at:header.length+h.index!,end:header.length+(marks[i+1]?.index??rest.length)}));
     }else regions.push({name:file.split("/")[0],at:0,end:raw.length});
-    for(const r of regions){
+    for(const r of regions)for(const query of queries){
       let start=r.at,at=raw.indexOf(query,start),line=raw.slice(0,start).split("\n").length;
       while(at>=0 && at+query.length<=r.end){
         line+=raw.slice(start,at).split("\n").length-1;
-        hits.push({file,scene,section:r.name,line,left:raw.slice(Math.max(r.at,at-32),at),right:raw.slice(at+query.length,Math.min(r.end,at+query.length+32))});
+        hits.push({term:query,file,scene,section:r.name,line,left:raw.slice(Math.max(r.at,at-32),at),right:raw.slice(at+query.length,Math.min(r.end,at+query.length+32))});
         start=at+1;if(raw[at]==="\n")line++;at=raw.indexOf(query,start);
       }
     }

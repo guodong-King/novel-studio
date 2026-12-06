@@ -34,8 +34,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const act=(body:object)=>writing({...body,book});
   const refreshScene=async()=>{if(scene){const s:Scene=await act({action:"scene",sceneId:scene.id});setScene(s);setBeat(s.beat);}};
   const go=(ch:number,id?:string)=>router.push(desk+"?chapter="+ch+(id?"&scene="+encodeURIComponent(id):""));
-  const preview=(why:Purpose,n=3)=>void job.work(async()=>{
-    setView(await act({action:"preview",channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
+  const preview=(why:Purpose,n=3,restored:string[]=[],whole=false)=>void job.work(async()=>{
+    setView(await act({action:"preview",restored,whole,channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
       sceneId:why==="起草节拍"?undefined:scene?.id,reopen,extra:why==="起草节拍"?extra:"",recent:n}));
     setRecent(n);setPurpose(why);
   });
@@ -82,8 +82,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   }
   const persistAnnotation=(change:AnnotationChange)=>saveRoundEdit({action:"annotation",change},
     ()=>change.kind==="delete"?"已删除批注。":"批注已保存。");
-  function submit(selected:number[]) { void job.work(async()=>{
-    const result=await job.generate({action:"send",book,id:view!.id,selected});
+  function submit(selected:number[],consent?:{skipEmpty?:boolean;allowLeaks?:boolean}) { void job.work(async()=>{
+    const result=await job.generate({action:"send",book,id:view!.id,selected,...consent});
     setView(null);
     if(purpose==="起草节拍"){setRaw(result.text);setProposal(result.proposal||null);job.setMessage(result.warning||"节拍草案已返回，尚未写入书稿。");}
     else if(purpose==="局部修改"){setChanges(result.changeSet);job.setMessage("修改提案已返回，尚未写入正文。");}
@@ -100,7 +100,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
     <label>本次思考深度<select disabled={!available.length} value={effort} onChange={e=>setEffort(e.target.value)}>
       <option value="">{available.length?"按作品与用途设置":"通道不提供"}</option>{available.map(e=><option key={e} value={e}>{effortNames[e]}</option>)}</select></label></div>}
     {job.progress}{job.message && <p className="hint" role="status">{job.message}</p>}
-    {view && <ContextPreview view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2)}/>}
+    {view && <ContextPreview key={view.id} book={book} restore={(levels,whole)=>preview(purpose,recent,levels,whole)} readOnly={purpose==="生成正文"&&!canWrite} view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2,view.isolation?.restored,view.isolation?.whole)}/>}
     {report && <ReportEditor report={report} busy={job.busy} cancel={()=>setReport(null)} confirm={(rows,replace)=>void job.work(async()=>{
       await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
     })}/>}
@@ -134,6 +134,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
           const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,...decisions});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
         })}/>}
         <div><button className="primary" disabled={job.busy || !canWrite} onClick={()=>preview("生成正文")}>{scene.drafts.length?"再生成一版":"生成"}</button>
+          {!canWrite && <button disabled={job.busy} onClick={()=>preview("生成正文")}>仅预览正文上下文</button>}
           {!canWrite && scene.status!=="已通过" && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>
         {scene.drafts.length>0 && <><h3>候选版本</h3><label>查看版本<select value={picked} onChange={e=>{setPicked(e.target.value);if(e.target.value===other)setOther("");}}>
           {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {origin(v)} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>

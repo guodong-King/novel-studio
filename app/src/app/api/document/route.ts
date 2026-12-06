@@ -22,9 +22,10 @@ export async function POST(request: Request) {
     const body = await jsonBody(request);
     if (body.action === "restore") {
       const restored=await readHistory(path,inputText(body.version));
-      guardPlanningDocument(path,await readText(path),restored);
-      await saveDocument(path,restored,inputText(body.revision));
-      return Response.json(await openDocument(path));
+      const before=await readText(path);
+      guardPlanningDocument(path,before,restored);
+      const saved=await saveDocument(path,restored,inputText(body.revision),"作者回退历史版本");
+      return Response.json({...saved,content:restored});
     }
     if (body.action !== "save") throw new StoreError("请选择保存或回退。");
     const before=await readText(path);
@@ -35,6 +36,6 @@ export async function POST(request: Request) {
       const edit=manualSceneEdit(before,draft);
       return Response.json({...await saveDocument(path,edit.content,expected),...edit});
     }
-    return Response.json(await saveDocument(path, draft, expected));
+    return Response.json(await saveDocument(path, draft, expected,inputText(body.reason,"")));
   } catch (error) { return apiError(error); }
 }

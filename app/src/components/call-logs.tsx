@@ -13,6 +13,7 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
       <p>{new Date(log.time).toLocaleString("zh-CN")} · {channelNames[log.channel]}
         {" · "}{log.model}{log.effort && " · 思考深度："+effortNames[log.effort]} · {log.error ? "失败" : "成功"} · {(log.durationMs/1000).toFixed(1)} 秒</p>
       <p>发送 {log.usage.发送字数} 字，返回 {log.usage.返回字数} 字</p>
+      {log.isolationNotes?.map(note=><p className="notice" key={note}>{note}</p>)}
       {log.error && <p className="notice">{log.error}</p>}
       {log.channel==="codex" && <div className="hint">
         <p>工具：{x?.toolEvents ? "已阻止，输出已丢弃" : x?.completed ? "已关闭" : "未确认"}{x && `（本次工具事件 ${x.toolEvents} 个）`}</p>

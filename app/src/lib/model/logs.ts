@@ -5,7 +5,7 @@ import type { Block } from "../context/payload.ts";
 import type { ChannelId, Effort, Meta, ModelResult } from "./types.ts";
 
 export interface CallLog {
-  effort?:Effort;
+  effort?:Effort; isolationNotes?:string[];
   time: string; book: string; purpose: string; channel: ChannelId; model: string; durationMs: number;
   blocks: Omit<Block,"text">[]; system: string; input: string; meta: Meta; text: string;
   usage: ModelResult["usage"]; error: string | null;

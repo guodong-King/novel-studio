@@ -78,6 +78,8 @@ export async function assembleRoom(book:string,sess:Session,input:RunInput){
     add("当前节点",[node.file],nodeText(node));
     add("本会话已有轮次与作者决定",[],yaml({轮次:sess.轮次.map(r=>({工具:r.工具,通道:r.通道,方向:r.本轮方向,约束:r.本轮约束,追问对象:r.追问对象,追问:r.追问,原文:r.原文})),作者记录:sess.作者记录}));
   }else if(tool==="人物推演"){
+    const reveal=files.filter(f=>f===s.root+"/设定/谜团揭示.yaml");
+    if(reveal.length)await fileBlock("谜团揭示表全文",reveal);
     const names=input.people??[],characters=await characterCards(files);
     if(!Array.isArray(names)||!names.length||new Set(names).size!==names.length||names.some(n=>!characters.some(c=>c.name===n)))throw new StoreError("请从本书人物卡中勾选参与推演的人物。");
     const chosen=characters.filter(c=>names.includes(c.name)),others=characters.filter(c=>!names.includes(c.name));

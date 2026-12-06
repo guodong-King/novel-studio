@@ -3,7 +3,7 @@ import { checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 import { validateHint, type HintEdit } from "./formats.ts";
 
-function rank(level:unknown) {
+export function rank(level:unknown) {
   if (level==="L∞") return Infinity;
   if (typeof level!=="string" || !/^L[1-9]\d*$/.test(level)) throw new StoreError("揭示层级应写成 L1、L2 或 L∞ 这样的形式。");
   return Number(level.slice(1));

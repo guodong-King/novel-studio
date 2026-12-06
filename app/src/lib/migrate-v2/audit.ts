@@ -1,5 +1,5 @@
 import { checkedYaml } from "../store/library.ts";
-import { assembleContext } from "../context/index.ts";
+import { assembleContext,assemblePackage } from "../context/index.ts";
 import type { Block } from "../context/payload.ts";
 import { postContext } from "../postwrite/context.ts";
 import { borderline, restored, descriptions, hasLayerRow, type Setting } from "./setting.ts";
@@ -9,7 +9,10 @@ const prefix="books/wugang/";
 export async function previews() {
   const scene={chapter:4,sceneId:"4-1"};
   const results = new Map<string,Block[]>();
-  for (const purpose of ["生成正文","起草节拍"] as const) results.set(purpose,await assembleContext("wugang",{...scene,purpose}));
+  // M6 的迁移核对比较文件全文，不是可发送的写作预览。先取得实际层级，再显式还原供迁移比对。
+  const writer=await assemblePackage("wugang",{...scene,purpose:"生成正文"});
+  results.set("生成正文",writer.isolation?await assembleContext("wugang",{...scene,purpose:"生成正文",options:{restored:writer.isolation.hidden,whole:true}}):writer.blocks);
+  results.set("起草节拍",await assembleContext("wugang",{...scene,purpose:"起草节拍"}));
   for (const purpose of ["按章审校","记忆抽取","规则回写"] as const) results.set(purpose,(await postContext("wugang",{...scene,purpose})).blocks);
   return results;
 }
@@ -119,7 +122,7 @@ export function makeReport(setting:Setting, files:Map<string,string>, templates:
     "## 六、五种上下文预览的前后对照",
     "用同一场景 4-1《收缴》（按章操作用其所在第 4 章），"+(before?"分别在写文件之前和之后生成实际预览":"这次只重算报告，以迁移归档的设定原稿为基准，重新读取五种现行预览")+"，没有发送模型。新预览里分别核对每份设定文件、全书大纲和第一部大纲的全文；不把来源标签或其他位置的偶然命中当作内容已注入。",
     grid(["用途","原设定非空行","可在新块找到的原行¹","第 8 节退出","第 10 节退出","意外遗漏","完整文件（设定 + 上层大纲）"],comparisons),
-    "¹ 新块指“本书设定稿”和“全书与部大纲”。表格拆为字段按原格核对，移走的真相按原文和指引两处核对；第 8、10 节不计入保留数。6.1 全表在全书块，6.2 六层真相在设定块，人物子目录也逐文件核对。未做按层隐藏，当前仍能在预览中看到 L2～L∞。",
+    "¹ 新块指“本书设定稿”和“全书与部大纲”。表格拆为字段按原格核对，移走的真相按原文和指引两处核对；第 8、10 节不计入保留数。6.1 全表在全书块，6.2 六层真相在设定块，人物子目录也逐文件核对。此表仅核对迁移去向，正文预览在这项只读核对中显式恢复各层；日常正文写作默认隔离。",
   ].join("\n\n")+"\n";
   return {text,counts};
 }

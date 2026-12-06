@@ -19,6 +19,9 @@ import { openOutline,snapshotFor,previewExpansion,generateExpansion,reviewExpans
 import { editNode } from "../../../lib/outline/edit";
 import { structure } from "../../../lib/outline/structure";
 import type { Scope,Proposal,State } from "../../../lib/outline/fields";
+import { impactDefaults,startImpact,previewImpact,generateImpact,commitImpact } from "../../../lib/impact/workflow";
+import type { Decision as ImpactDecision } from "../../../lib/impact/types";
+import { outstandingReveal,syncRevealed } from "../../../lib/impact/records";
 import { createRoom,previewRoom,generateRoom,reviewRoom,commitRoom } from "../../../lib/ideation/workflow";
 import { decide,openSession,sessionList,type NewSession,type Decision } from "../../../lib/ideation/sessions";
 import type { RunInput } from "../../../lib/ideation/context";
@@ -84,6 +87,15 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "revealStatus":return {offer:await outstandingReveal(book)};
+    case "syncRevealed": await syncRevealed(book,inputText(b.level));return {};
+    case "impactStart":case "impactPreview":{
+      const input={file:inputText(b.file),before:inputText(b.before),after:inputText(b.after),selection:b.selection===undefined?undefined:inputText(b.selection)};
+      return b.action==="impactStart"?{...startImpact(input),...await impactDefaults(book)}:
+        previewImpact(book,input,b.terms as string[],subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")});
+    }
+    case "impactSend":return generateImpact(book,inputText(b.id),jobId(),req.signal);
+    case "impactCommit":return commitImpact(book,inputText(b.id),inputText(b.reason),b.choices as ImpactDecision[]);
     case "roomList": return sessionList(book);
     case "roomCreate":return createRoom(book,b.input as NewSession);
     case "roomOpen":{const {file,session}=await openSession(book,inputText(b.file));return {file,session};}
@@ -113,7 +125,7 @@ async function action(req: Request) {
         r?{id:inputText(r.id),level:inputText(r.level),opinion:inputText(r.opinion),hint:inputText(r.hint)}:undefined);
     }
     case "hintSend": return generateHints(book,inputText(b.id),jobId(),req.signal);
-    case "hintCommit": await commitHints(book,inputText(b.id),b.edits as HintEdit[]); return {};
+    case "hintCommit": return commitHints(book,inputText(b.id),b.edits as HintEdit[]);
     case "postPreview":{
       const purpose=inputText(b.purpose) as PostPurpose;
       if(!postPurposes.includes(purpose))throw new StoreError("请选择定稿后的操作。");
@@ -126,7 +138,7 @@ async function action(req: Request) {
       return sendPost(book,inputText(b.id),b.selected,jobId(),req.signal);
     }
     case "postCheck":return checkPost(book,inputText(b.id),b.decisions as Decisions);
-    case "postCommit":await commitPost(book,inputText(b.id),inputText(b.token));return {};
+    case "postCommit":return commitPost(book,inputText(b.id),inputText(b.token));
     case "auditAnnotation":{
       const row=b.row as AuditRow;
       if(!row || ![row.位置,row.问题,row.修改方向].every(v=>typeof v==="string"&&v.trim()))throw new StoreError("请核对位置、问题和修改方向。");
@@ -139,11 +151,11 @@ async function action(req: Request) {
     case "preview": {
       if (b.purpose !== "生成正文" && b.purpose !== "起草节拍" && b.purpose!=="局部修改" && b.purpose!=="反馈结果") throw new StoreError("请先选择写作任务。");
       return prepare(book,{ purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,
-        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,reopen:b.reopen===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")});
+        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,reopen:b.reopen===true,restored:Array.isArray(b.restored)?b.restored.filter((l):l is string=>typeof l==="string"):[],whole:b.whole===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")});
     }
     case "send": {
       if (!Array.isArray(b.selected) || !b.selected.every(n => Number.isInteger(n))) throw new StoreError("请选择要发送的资料。");
-      return sendPreview(book,inputText(b.id),b.selected,jobId(),req.signal);
+      return sendPreview(book,inputText(b.id),b.selected,jobId(),req.signal,{skipEmpty:b.skipEmpty===true,allowLeaks:b.allowLeaks===true});
     }
     case "answers": {
       if(!Array.isArray(b.answers)||!b.answers.every(a=>typeof a==="string"))throw new StoreError("回答格式不正确。");

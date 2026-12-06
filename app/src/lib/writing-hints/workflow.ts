@@ -3,7 +3,8 @@ import { exclusive, loggedCall } from "../model/index.ts";
 import { readSettings, resolveModel } from "../model/settings.ts";
 import { writingAccount } from "../model/codex-account.ts";
 import type { ChannelId } from "../model/types.ts";
-import { EditConflict, readText, writeText } from "../store/index.ts";
+import { writeSettingBatch } from "../impact/records.ts";
+import { EditConflict, readText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
 import { hintContext } from "./context.ts";
 import { hintPurpose, parseHints, type HintEdit, type HintProposal } from "./formats.ts";
@@ -66,7 +67,8 @@ export async function commitHints(book:string,id:string,edits:HintEdit[]) {
       new Set(edits.map(e=>e.level)).size!==edits.length) throw new StoreError("请逐层接受要写入的提案。");
   const {file,source}=draft.base;
   const next=replaceHints(source,edits);
-  try { await writeText(file,next,{content:source}); }
-  catch (e) { if (e instanceof EditConflict) throw conflict(); throw e; }
-  sessions.delete(id);
+  try {
+    const result=await writeSettingBatch(book,[{file,before:source,after:next}],{reason:"作者确认写作暗示提案："+edits.map(e=>e.level).join("、")});
+    sessions.delete(id);return result;
+  }catch(e){if(e instanceof StoreError && e.message.includes("文件已变化"))throw conflict();throw e;}
 }

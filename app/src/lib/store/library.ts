@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parseDocument } from "yaml";
-import { listDir, readText, revision, writeText } from "./index.ts";
+import { EditConflict,listDir, readText, revision, writeText } from "./index.ts";
 import { partsOf, StoreError, studioPath } from "./paths.mjs";
 
 export function bookRoot(id: string) {
@@ -58,8 +58,18 @@ export async function openDocument(path: string) {
   return { content, revision: revision(content) };
 }
 
-export async function saveDocument(path: string, content: string, expected?: string|{content:string}) {
+export async function saveDocument(path: string, content: string, expected?: string|{content:string}, reason="") {
   if (/\.ya?ml$/i.test(path)) checkedYaml(content);
+  const setting=/^books\/([^/]+)\/设定\//.exec(path);
+  if(setting){
+    const {writeSettingBatch,readOptional}=await import("../impact/records.ts");
+    const before=typeof expected==="object"?expected.content:await readOptional(path);
+    if(typeof expected==="string" && (before===null || revision(before)!==expected))throw new EditConflict();
+    try{
+      const result=await writeSettingBatch(setting[1],[{file:path,before,after:content}],{reason});
+      return {revision:revision(content),...result};
+    }catch(e){if(e instanceof StoreError && e.message.startsWith("文件已变化"))throw new EditConflict(e.message);throw e;}
+  }
   await writeText(path, content, expected);
   return { revision: revision(content) };
 }

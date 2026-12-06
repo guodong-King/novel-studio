@@ -9,7 +9,8 @@ import { exclusive,loggedCall } from "../model/index.ts";
 import { sceneParts,sceneNumber } from "../desk/format.ts";
 import { chapterAnnotation } from "../desk/review.ts";
 import { findSceneFile } from "../desk/scene-file.ts";
-import { writeBatch,readText,type FileChange } from "../store/index.ts";
+import { writeSettingBatch } from "../impact/records.ts";
+import { readText,type FileChange } from "../store/index.ts";
 import { checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 
@@ -20,7 +21,24 @@ export function parsePost(base:PostBase,raw:string):PostResult{
   try{
     if(base.req.purpose==="记忆抽取")Object.assign(result,parseMemory(raw));
     else if(base.req.purpose==="规则回写")Object.assign(result,parseRules(raw));
-    else result.audit=parseAudit(raw);
+    else {
+      const audit=parseAudit(raw);
+      if(base.settingsFiles.includes(base.root+"/设定/谜团揭示.yaml") && !audit.rows.some(r=>r.检查项==="揭示层级"))throw Error("审校表缺少本章揭示层级判断，请重新审校。");
+      for(const hit of base.auditHits){
+        const place=hit.source+"「"+hit.phrase+"」";
+        if(!audit.rows.some(r=>r.检查项==="揭示层级" && r.位置.includes(hit.source) && r.位置.includes(hit.phrase)))
+          audit.rows.push({检查项:"揭示层级",位置:place,问题:"命中 "+hit.level+" 的真相原句，需核对是否超限",依据:"本章章纲与谜团揭示表逐字比对",程度:"待核对",修改方向:"核对是否提前坐实了真相"});
+      }
+      for(const label of base.planned){
+        const row=audit.rows.find(r=>r.检查项==="伏笔落实" && r.问题.startsWith(label+"："));
+        if(!row || !/：(已落实|未落实|部分)/.test(row.问题))throw Error("伏笔 "+label+" 缺少落实结论，请重新审校。");
+        if(!row.问题.includes("：未落实")){
+          const m=/(\d+-\d+)\s*「([^」]+)」/.exec(row.位置);
+          if(!m || !base.sceneFiles.some(f=>{const scene=sceneParts(base.sources[f]);return String(scene.doc.get("场景"))===m[1] && scene.body.includes(m[2]);}))throw Error(label+" 缺少本章定稿中的准确引文，请重新审校。");
+        }
+      }
+      result.audit=audit;
+    }
   }catch(e){result.warning=(e as Error).message;}
   return result;
 }
@@ -97,8 +115,8 @@ export function checkPost(book:string,id:string,decisions:Decisions){
 export async function commitPost(book:string,id:string,token:string){
   const p=session(book,id),plan=p.plan;
   if(!plan || plan.token!==token)throw new StoreError("请先核对最新差异。");
-  await writeBatch(plan.files);
-  sessions.delete(id);
+  const result=await writeSettingBatch(book,plan.files,{reason:"作者确认"+p.base.req.purpose+"提案"});
+  sessions.delete(id);return result;
 }
 export async function savedAudit(book:string,sceneId:string){
   const file=await findSceneFile(book,sceneId);

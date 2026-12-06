@@ -1,3 +1,5 @@
+import { hiddenLayers, truthPhrases, findLeaks, mysteryRows, type Leak } from "../context/isolation.ts";
+import { chapterPlan, actions, type LedgerRow } from "../outline/fields.ts";
 import { scopedReader,fillTemplate } from "../context/index.ts";
 import { block, type Block } from "../context/payload.ts";
 import { bookRoot,checkedYaml } from "../store/library.ts";
@@ -45,6 +47,7 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
   if(pending.length)throw new StoreError("以下场景尚未通过或缺少定稿："+pending.join("、"));
   const first=scenes[0], sceneFile=first.file;
   const style=root+"/风格/风格画像.md", settingsFiles=await materialFiles(io,root+"/设定",true,true);
+  const auditHits:Leak[]=[], planned:string[]=[];
   if(rules||audit){await addFiles("通用写作规则",[sharedRules]);await addFiles("本书风格画像",[style]);}
   await addFiles("本书设定稿",settingsFiles);
   const plans=await outlineFiles({...io,read},root+"/大纲",current[0].dir);
@@ -66,6 +69,22 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
     add("卷大纲"+(audit?"与本章章末钩子":""),[...outlines,...(audit?[index]:[])],texts.join("\n\n")+(audit?"\n本章章末钩子："+(ch.章末钩子??"未填写"):""));
     await addFiles("四张记忆台账",ledgers.map(k=>root+"/记忆/"+k+".yaml"));
     if(audit){
+      const clues=root+"/记忆/伏笔.yaml",table=root+"/设定/谜团揭示.yaml",plan=chapterPlan(ch,chapter);
+      const ledger:LedgerRow[]=checkedYaml(sources[clues]).toJS();
+      const fields={新埋:"计划埋设章",推进:"计划推进章",回收:"计划回收章"} as const;
+      for(const action of actions){
+        const ids=new Set(plan.伏笔[action]);
+        for(const row of ledger){
+          const value=row[fields[action]];
+          if((Array.isArray(value)?value:[value]).some(n=>Number(n)===chapter))ids.add(row.ID);
+        }
+        for(const id of ids)planned.push(id+" "+action);
+      }
+      if(plan.揭示 && sources[table]){
+        const phrases=truthPhrases(hiddenLayers(mysteryRows(sources[table]),plan.揭示));
+        for(const scene of scenes)auditHits.push(...findLeaks(scene.body,phrases,scene.id,0));
+      }
+      add("本章揭示上限与计划伏笔",[index,clues,...(sources[table]?[table]:[])],"本章揭示上限："+(plan.揭示||"未填写")+"\n本章计划（章纲与账本合并）：\n"+(planned.join("\n")||"无")+"\n定稿中的高层真相片段（逐项判断）：\n"+(auditHits.map(h=>h.level+" "+h.source+"「"+h.phrase+"」").join("\n")||"无命中；仍须判断换说法的泄底。"));
       const prev=all.filter(s=>s.ch===chapter-1);
       if(prev.length)add("上一章全文",prev.map(s=>s.file),(await Promise.all(prev.map(async s=>"### "+s.id+"\n"+sceneParts(await read(s.file)).body))).join("\n\n"));
       add("本章各场节拍与定稿正文",current.map(s=>s.file),scenes.map(s=>"### "+s.id+" "+s.doc.get("标题")+"\n节拍：\n"+s.doc.get("节拍")+"\n正文：\n"+s.body).join("\n\n"));
@@ -77,6 +96,6 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
     }
     add("本次指令",[],audit?"请连读并审校第 "+chapter+" 章。":"请抽取场景 "+req.sceneId+" 带来的台账增量。");
   }
-  return {blocks,sources,root,meta,index,sceneFile,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
+  return {auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
 }
 export type PostBase=Awaited<ReturnType<typeof postContext>>;

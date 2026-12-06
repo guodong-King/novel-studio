@@ -26,7 +26,7 @@ export function cancelJob(id: string) {
   if (runtime.novelJob?.id === id) runtime.novelJob.controller.abort();
 }
 interface Job {
-  book: string; purpose: string; channel: ChannelId; model: string; timeoutMs: number; blocks: Block[]; effort?: Effort;
+  book: string; purpose: string; channel: ChannelId; model: string; isolationNotes?:string[]; timeoutMs: number; blocks: Block[]; effort?: Effort;
 }
 export async function loggedCall(job: Job, signal?: AbortSignal, adapter = channels[job.channel]) {
   const { system, input, parts } = payload(job.blocks);
@@ -36,6 +36,7 @@ export async function loggedCall(job: Job, signal?: AbortSignal, adapter = chann
   const call = { system, input, parts, model, purpose, effort, timeoutMs: job.timeoutMs, signal };
   const start = Date.now();
   const log: CallLog = { time: new Date(start).toISOString(), book, purpose, channel, model, system, input,
+    isolationNotes:job.isolationNotes?.length?job.isolationNotes:undefined,
     blocks: job.blocks.map(({ text: _text, ...detail }) => detail), meta: emptyMeta(), text: "",
     usage: usage(call, ""), effort, durationMs: 0, error: null };
   try {

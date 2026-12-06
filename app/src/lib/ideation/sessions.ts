@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stringify } from "yaml";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { listDir,readText,writeBatch,type BatchEntry } from "../store/index.ts";
+import { writeSettingBatch } from "../impact/records.ts";
 import { hasCode,StoreError } from "../store/paths.mjs";
 import { cardsOf,type Session,type SessionItem,type SessionView } from "./types.ts";
 
@@ -55,8 +56,8 @@ export function writable(open:OpenSession,version:string) {
 }
 export async function persist(open:OpenSession,extra:BatchEntry[]=[]):Promise<SessionView>{
   const session={...open.session,版本:randomUUID()};
-  await writeBatch([...extra,{file:open.path,before:open.source,after:renderSession(session)}]);
-  return {file:open.file,session};
+  const result=await writeSettingBatch(open.path.split("/")[1],[...extra,{file:open.path,before:open.source,after:renderSession(session)}],{reason:"作者确认构思室收敛提案："+session.标题});
+  return {file:open.file,session,...result};
 }
 export type NewSession=Pick<Session,"标题"|"节点"|"方向"|"约束"|"参考存档"|"类别">;
 export async function newSession(book:string,input:NewSession,nodeTitle:string):Promise<SessionView>{

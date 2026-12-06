@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { assemblePackage, type ContextRequest } from "../context/index.ts";
+import { authorizeIsolation, type Consent } from "../context/isolation.ts";
 import { bookMetadata } from "../manuscript.ts";
 import { readSettings, resolveModel } from "../model/settings.ts";
 import { exclusive, loggedCall } from "../model/index.ts";
-import { StoreError } from "../store/paths.mjs";
+import { readText } from "../store/index.ts";
+import { bookRoot } from "../store/library.ts";
+import { hasCode,StoreError } from "../store/paths.mjs";
 import { addDraft, findScene, requireConfirmed } from "./index.ts";
 import { parseBeats } from "./format.ts";
 import type { ChannelId } from "../model/types.ts";
@@ -27,21 +30,28 @@ export async function prepare(book: string, req: ContextRequest, override?: Chan
   const id = randomUUID();
   previews.set(id, view);
   const notice = view.channel==="codex" ? (await writingAccount(view.homeSetting)).notice : "";
-  return { id, blocks: view.blocks, model: view.model, window: view.window, channel: view.channel, effort:view.effort, notice };
+  return { id, isolation:view.isolation, blocks: view.blocks, model: view.model, window: view.window, channel: view.channel, effort:view.effort, notice };
 }
-export function sendPreview(book: string, id: string, selected: number[], jobId: string, signal?: AbortSignal) {
+export function sendPreview(book: string, id: string, selected: number[], jobId: string, signal?: AbortSignal, consent:Consent={}) {
   return exclusive(jobId, async s => {
     const p = previews.get(id);
     if (!p || p.edits || p.book !== book || Date.now() - p.created > 3600000) throw new StoreError("预览已过期，请重新预览后发送。");
     const { purpose, chapter, sceneId } = p.req;
     if (p.channel==="codex" && (await readSettings()).Codex专用目录!==p.homeSetting) throw new StoreError("写作专用目录已更改，请重新预览后发送。");
+    if(p.truthGuard){
+      const file=bookRoot(book)+"/设定/谜团揭示.yaml";
+      const table=await readText(file).catch(e=>{if(e instanceof Error && hasCode(e.cause,"ENOENT"))return null;throw e;});
+      if((await bookMetadata(book)).当前揭示层级!==p.truthGuard.current || table!==p.truthGuard.table)
+        throw new StoreError("谜团表或当前揭示层级已变化，请重新预览后生成。");
+    }
     if (purpose === "生成正文") await requireConfirmed(book, sceneId ?? "");
     if(p.base){
       const now=reviewBase(await findScene(book,sceneId!));
       if(Object.keys(now).some(k=>now[k as keyof typeof now]!==p.base![k as keyof typeof now]))throw new StoreError("审稿内容已变化，请重新预览。");
     }
     const blocks = p.blocks.map(b => ({ ...b, selected: selected.includes(b.number) }));
-    const r = await loggedCall({ ...p, purpose, blocks }, s);
+    const isolationNotes=authorizeIsolation(p.isolation,selected,consent);
+    const r = await loggedCall({ ...p, purpose, blocks, isolationNotes }, s);
     if(purpose==="局部修改" && p.base){
       const parsed=parseReplacements(r.text);
       p.edits=parsed.items;

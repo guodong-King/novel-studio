@@ -2,6 +2,7 @@ import { readText, listDir } from "../store/index.ts";
 import { stringify } from "yaml";
 import { chapterPlan, chapterThreads, type ChapterPlan } from "../outline/fields.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
+import { truthPolicy, mysteryRows, hiddenLayers, truthPhrases, findLeaks, isolateOutline, isolateTable, type Isolation } from "./isolation.ts";
 import { materialFiles, outlineFiles } from "./materials.ts";
 import { partsOf, StoreError } from "../store/paths.mjs";
 import { positive, sceneNumber, sceneParts } from "../desk/format.ts";
@@ -12,7 +13,7 @@ import { requireReview, reviewBase, type ReviewBase } from "../desk/review.ts";
 import { currentFeedback } from "../desk/feedback.ts";
 
 export interface ContextRequest {
-  purpose: Purpose; chapter: number; sceneId?: string; options?: { recent?: number; extra?: string; reopen?:boolean };
+  purpose: Purpose; chapter: number; sceneId?: string; options?: { recent?: number; extra?: string; reopen?:boolean; restored?:string[]; whole?:boolean };
 }
 type Reader = { readText: typeof readText; listDir: typeof listDir };
 export function scopedReader(id: string, io: Reader = { readText, listDir }) {
@@ -40,7 +41,7 @@ function firstSections(text: string) {
 export async function assembleContext(id: string, req: ContextRequest, io?: Reader): Promise<Block[]> {
   return (await assemblePackage(id,req,io)).blocks;
 }
-export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[]}> {
+export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[];isolation?:Isolation;truthGuard?:{current:unknown;table:string|null}}> {
   const reader = scopedReader(id, io);
   const { read, list } = reader;
   const root = bookRoot(id) + "/";
@@ -55,8 +56,22 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
   const template = "_shared/提示词模板/" + templateName + ".md";
   const system = fillTemplate(await read(template), meta);
   const blocks = [block(1, templateName+"指令", [template, info], system.text, system.missing)];
+  const truthGuard=truthPolicy[req.purpose]==="暗示"?{current:meta.当前揭示层级,table:null as string|null}:undefined;
+  let isolation:Isolation|undefined;
+  let phrases:ReturnType<typeof truthPhrases>=[];
+  const origins=new Map<number,{file:string;text:string}[]>();
+  function finish(){
+    if(isolation)for(const b of blocks){
+      for(const hit of findLeaks(b.text,phrases,b.name,b.number)){
+        const matches=origins.get(b.number)?.filter(o=>o.text.includes(hit.phrase)).map(o=>o.file);
+        for(const source of new Set(matches?.length?matches:[b.sources.join("、") || b.name]))isolation.hits.push({...hit,source});
+      }
+    }
+    return {blocks,base,required,isolation,truthGuard};
+  }
   async function addFiles(name: string, sources: string[], transform = (text: string, _file: string) => text) {
     const texts = await Promise.all(sources.map(async f => transform(await read(f), f)));
+    origins.set(blocks.length+1,sources.map((file,i)=>({file,text:texts[i]})));
     blocks.push(block(blocks.length + 1, name, sources, texts.join("\n\n")));
     return texts;
   }
@@ -79,7 +94,19 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     editTask={file,text:"本场节拍：\n"+beat+"\n\n当前正文全文：\n"+base.body+"\n\n"+task+"\n\n请按模板提出逐条替换，不输出完整正文。"};
   }
   await addFiles("本书范文库", [root + "风格/范文库.md"]);
-  await addFiles("本书设定稿", await materialFiles(reader, root + "设定", true, true));
+  const settings=await materialFiles(reader,root+"设定",true,true), mystery=root+"设定/谜团揭示.yaml";
+  let table:string|undefined;
+  if(truthGuard && settings.includes(mystery)){
+    const source=await read(mystery),rows=mysteryRows(source),hidden=hiddenLayers(rows,meta.当前揭示层级);
+    truthGuard.table=source;
+    const restored=hidden.filter(r=>req.options?.restored?.includes(r.层级)).map(r=>r.层级);
+    const remaining=hidden.filter(r=>!restored.includes(r.层级));
+    isolation={current:meta.当前揭示层级,hidden:hidden.map(r=>r.层级),restored,empty:remaining.filter(r=>!r.写作暗示?.trim()).map(r=>r.层级),
+      settingsBlock:blocks.length+1,whole:req.options?.whole===true && !remaining.length,hits:[]};
+    phrases=truthPhrases(hidden);
+    table=remaining.length?isolateTable(rows,hidden,restored):source;
+  }
+  await addFiles("本书设定稿", settings, (text,file)=>file===mystery?table??text:text);
   const scenes = [];
   let plan:ChapterPlan|undefined,planFile="",planVolume="";
   for (const dir of await list(root + "正文")) {
@@ -97,7 +124,12 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
   scenes.sort((a,b) => a.ch - b.ch || a.no - b.no);
   const volume = planVolume || scenes.find(s => s.ch===chapter)?.volume || ("第" + String(positive(meta.当前卷 ?? 1)).padStart(2, "0") + "卷");
   const outlines = await outlineFiles(reader, root + "大纲", volume);
-  if (outlines.upper.length) await addFiles("全书与部大纲", outlines.upper);
+  if (outlines.upper.length) await addFiles("全书与部大纲", outlines.upper,(text,file)=>{
+    if(truthPolicy[req.purpose]!=="暗示" || file!==root+"大纲/全书.md")return text;
+    isolation??={current:String(meta.当前揭示层级??"未填写"),hidden:[],restored:[],empty:[],hits:[],settingsBlock:0,whole:req.options?.whole===true};
+    isolation.outlineBlock=blocks.length+1;
+    return isolation?.whole?text:isolateOutline(text);
+  });
   await addFiles("卷大纲", outlines.volumes, (text, file) =>
     file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
   const memory = ["场景摘要","事实","伏笔","信息差"].map(n => root + "记忆/" + n + ".yaml");
@@ -118,6 +150,7 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     const ch = Number(String(row.场景).split("-")[0]);
     if (ch < chapter && !recent.includes(ch)) story.push(`### 场景 ${row.场景}　${row.标题 ?? ""}（摘要）\n${row.摘要 ?? ""}`);
   }
+  const storyFiles=story.map(()=>memory[0]);
   if (story.length) sources.push(memory[0]);
   let targetFile = "", beat = "", title = "";
   for (const scene of scenes) {
@@ -130,18 +163,20 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     }
     if (!parsed.body) continue;
     const heading = `### 场景 ${scene.id}　${parsed.doc.get("标题")}`;
-    sources.push(scene.file);
+    sources.push(scene.file);storyFiles.push(scene.file);
     feedbackFiles.push(scene.file);
     story.push(heading + "\n" + parsed.body);
     feedback.push(heading + "\n" + (parsed.notes["反馈结果"] || "（尚无反馈结果）"));
   }
   blocks.push(block(blocks.length+1, "近期正文与早期摘要", sources, story.join("\n\n")));
   blocks.push(block(blocks.length+1, "近期反馈结果", feedbackFiles, feedback.join("\n\n")));
-  if(editTask){blocks.push(block(blocks.length+1,"本场节拍、当前正文与修改要求",[editTask.file],editTask.text));return {blocks,base};}
+  origins.set(blocks.length-1,story.map((text,i)=>({text,file:storyFiles[i]})));
+  origins.set(blocks.length,feedback.map((text,i)=>({text,file:feedbackFiles[i]})));
+  if(editTask){blocks.push(block(blocks.length+1,"本场节拍、当前正文与修改要求",[editTask.file],editTask.text));return finish();}
   const instruction = beats ? `请为第 ${chapter} 章起草节拍。` :
     `${beat}\n请按以上节拍写场景 ${req.sceneId || chapter + "-1"}${title ? "《" + title + "》" : ""}。`;
   blocks.push(block(blocks.length+1, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
     instruction + (req.options?.extra ? "\n" + req.options.extra : "")));
-  return {blocks,required};
+  return finish();
 }
 
