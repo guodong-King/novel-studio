@@ -39,7 +39,7 @@ function Details({book,view,n,saved,defaults,codexModel}:{book:string;view:Outli
       {doc&&<button className="primary" onClick={()=>setExpanding(!expanding)}>{expanding?"返回节点详情":n.kind==="卷"?"展开章纲":n.kind==="部"?"展开为卷":"展开为部"}</button>}
       {n.kind==="章"&&<a className="button primary" href={dest+"#chapter-beats"}>展开为场 · 起草本章节拍</a>}
       {(n.kind==="章"||n.kind==="场")&&<a className="button" href={dest}>去写作台</a>}
-      <button disabled>打开构思室（M8 开放）</button>
+      <a className="button" href={"/books/"+book+"/ideation?node="+encodeURIComponent(n.key)}>打开构思室</a>
     </div>
     {expanding?<OutlineExpansion book={book} view={view} node={n} defaults={defaults} codexModel={codexModel} saved={saved}/>:
       <><section className="stack"><div className="actions">{!locked&&<button onClick={()=>{setEdit(!edit);setBody(n.body);setPlan(n.plan);setRemarks(n.remarks??"");}}>{edit?"放弃本次编辑":doc?"编辑大纲":n.kind==="章"?"编辑章纲":"编辑节拍"}</button>}

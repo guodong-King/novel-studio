@@ -19,6 +19,9 @@ import { openOutline,snapshotFor,previewExpansion,generateExpansion,reviewExpans
 import { editNode } from "../../../lib/outline/edit";
 import { structure } from "../../../lib/outline/structure";
 import type { Scope,Proposal,State } from "../../../lib/outline/fields";
+import { createRoom,previewRoom,generateRoom,reviewRoom,commitRoom } from "../../../lib/ideation/workflow";
+import { decide,openSession,sessionList,type NewSession,type Decision } from "../../../lib/ideation/sessions";
+import type { RunInput } from "../../../lib/ideation/context";
 
 function subscriptionChoice(value:unknown) {
   if(value===undefined || value==="") return undefined;
@@ -81,6 +84,16 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "roomList": return sessionList(book);
+    case "roomCreate":return createRoom(book,b.input as NewSession);
+    case "roomOpen":{const {file,session}=await openSession(book,inputText(b.file));return {file,session};}
+    case "roomDecide":return decide(book,inputText(b.file),inputText(b.version),b.decision as Decision);
+    case "roomPreview":return previewRoom(book,inputText(b.file),inputText(b.version),b.input as RunInput,
+      {channel:subscriptionChoice(b.channel),model:inputText(b.model,""),effort:inputText(b.effort,"")},
+      {model:inputText(b.secondModel,""),effort:inputText(b.secondEffort,"")});
+    case "roomSend":return generateRoom(book,inputText(b.id),jobId(),req.signal);
+    case "roomReview":return reviewRoom(book,inputText(b.file),inputText(b.version),Number(b.index),inputText(b.newText));
+    case "roomCommit":return commitRoom(book,inputText(b.id));
     case "outlineLoad":return openOutline(book);
     case "outlineEdit":case "outlineStructure":{
       const s=snapshotFor(book,inputText(b.snapshot)),key=inputText(b.key);

@@ -1,4 +1,6 @@
 import path from "node:path";
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { link, mkdir, readFile, readdir, rmdir, stat, unlink } from "node:fs/promises";
 import { atomicWrite } from "./atomic.ts";
@@ -22,6 +24,23 @@ export function readText(relPath: string) {
 export function listDir(relPath: string) {
   return withMessage("未能打开文件夹，请确认它仍在原处且可以打开。", async () =>
     readdir(await studioPath(relPath), { withFileTypes: true }));
+}
+
+// 构思工具只需要场景开头的节拍。遇到资料结束行即关闭文件，不扫描后面的正文。
+export function readSceneHeader(file:string) {
+  return withMessage("未能读取场景节拍。",async()=>{
+    const stream=createReadStream(await studioPath(file),{encoding:"utf8",highWaterMark:1024});
+    const lines=createInterface({input:stream,crlfDelay:Infinity});
+    const header:string[]=[];
+    try {
+      for await(const line of lines){
+        if(!header.length && !/^\uFEFF?---\s*$/.test(line))break;
+        header.push(line);
+        if(header.length>1 && /^(?:---|\.\.\.)\s*$/.test(line))return header.join("\n")+"\n";
+      }
+      throw new StoreError("场景开头的资料不完整，请检查："+file);
+    }finally{lines.close();stream.destroy();}
+  });
 }
 
 export function fileModifiedAt(relPath: string) {

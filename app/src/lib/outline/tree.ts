@@ -1,7 +1,7 @@
 import { stringify } from "yaml";
 import { countStoryWords, splitFrontMatter } from "../word-count.ts";
 import { sceneParts } from "../desk/format.ts";
-import { readText, listDir, writeBatch } from "../store/index.ts";
+import { readText, readSceneHeader, listDir, writeBatch } from "../store/index.ts";
 import { bookRoot, checkedYaml, visibleName } from "../store/library.ts";
 import { hasCode, StoreError } from "../store/paths.mjs";
 import { chapterPlan, chapterThreads, flatten, states, type Kind, type LedgerRow, type OutlineNode, type State } from "./fields.ts";
@@ -24,7 +24,9 @@ async function names(root:string,dir:string) {
   try{return (await listDir(root+"/"+dir)).filter(e=>visibleName(e.name)).map(e=>e.name+(e.isDirectory()?"/":"")).sort();}
   catch(e){if(e instanceof Error && hasCode(e.cause,"ENOENT"))return [];throw e;}
 }
-export async function loadOutline(book:string) {
+export function loadOutline(book:string) { return outlineTree(book,false); }
+export function planningOutline(book:string) { return outlineTree(book,true); }
+async function outlineTree(book:string,headersOnly:boolean) {
   const root=bookRoot(book),sources=new Map<string,string|null>(),directories=new Map<string,string[]>();
   async function scan(dir:string){
     const entries=await names(root,dir);
@@ -75,7 +77,7 @@ export async function loadOutline(book:string) {
     const scenes=new Map<string,OutlineNode>();
     for(const name of entries){
       const m=/^(\d+)-(\d+)(?:_(.*))?\.md$/i.exec(name);if(!m)continue;
-      const path=dir+"/"+name,source=(await read(path))!,{doc,body}=sceneParts(source);
+      const path=dir+"/"+name,source=headersOnly?await readSceneHeader(root+"/"+path):(await read(path))!,{doc,body}=sceneParts(source);
       const id=Number(m[1])+"-"+Number(m[2]),s=node("场",+m[2],id+" · "+(doc.get("标题")??m[3]??""),path);
       if(scenes.has(id)||String(doc.get("场景")??id)!==id)throw new StoreError("场景编号重复或与文件名不一致："+name);
       s.key="场"+id;s.sceneId=id;s.chapter=+m[1];s.volume=n;s.part=v.part;
