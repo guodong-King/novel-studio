@@ -37,7 +37,7 @@ export function checkClueBasis(notes:string[],existing:Set<string>){
     if(!existing.has(id))throw new StoreError("依据中引用的 "+id+" 在本书账本中不存在，请核对编号。");
   }
 }
-export function resolveNewClues(plans:ChapterPlan[],clues:PlannedClue[],ledger:LedgerRow[],reserved:string[]){
+export function resolveNewClues(plans:ChapterPlan[],clues:PlannedClue[],ledger:LedgerRow[],reserved:string[],versioned=false){
   const definitions=new Map(clues.map(c=>[c.临时编号,c]));
   checkClueRefs(plans,new Set(definitions.keys()),new Set(ledger.map(r=>r.ID)),new Set([...reserved,...definitions.keys()]));
   const first=nextClueNumber(ledger);
@@ -56,7 +56,7 @@ export function resolveNewClues(plans:ChapterPlan[],clues:PlannedClue[],ledger:L
       出场:p.出场.map(replaceText),章末钩子:replaceText(p.章末钩子),伏笔:threads};
   });
   const additions=clues.map(c=>({temp:c.临时编号,row:{ID:ids.get(c.临时编号)!,内容:replaceText(c.内容),埋设:plantDescription(c.计划埋设章),
-    计划回收:recoveryDescription(c.计划回收章),状态:"计划",变动历史:[],重要度:c.重要度,关联谜团:c.关联谜团,
+    计划回收:recoveryDescription(c.计划回收章),...(versioned?{埋设原文:""}:{}),状态:"计划",变动历史:[],重要度:c.重要度,关联谜团:c.关联谜团,
     计划埋设章:c.计划埋设章,计划推进章:c.计划推进章,计划回收章:c.计划回收章,依据:replaceText(c.依据)}}));
   return {resolved,additions};
 }

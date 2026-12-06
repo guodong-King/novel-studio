@@ -15,6 +15,7 @@ import { exclusive,loggedCall } from "../model/index.ts";
 import { settingDiff,writeSettingBatch } from "./records.ts";
 import { keywords,parseImpact } from "./formats.ts";
 import { treatments,type Decision,type ImpactItem,type LedgerTarget } from "./types.ts";
+import { sceneRefs } from "../migrate-v3/facts.ts";
 
 type Input={file:string;before:string;after:string;selection?:string};
 function subject(input:Input){
@@ -61,7 +62,7 @@ export const impactContext=inBookContext(async function (book:string,input:Input
       const ref=String(r.ID??(table+"-"+(i+1))),label=String(r.内容??[r.主体,r.属性].join(" · "));
       targets.push({table,index:i,ref,label});
       const text=stringify(r,{lineWidth:0});
-      if(queries.some(t=>text.includes(t)||ref===t) || [...scenes].some(s=>String(r.出处??r.埋设??"").split(/[^\d-]+/).includes(s)))
+      if(queries.some(t=>text.includes(t)||ref===t) || sceneRefs(r.出处??r.埋设).some(s=>scenes.has(s)))
         related.push("编号："+ref+"\n"+text);
     });
     add("相关"+table+"条目",[path],related.join("\n")||"未找到相关条目。");

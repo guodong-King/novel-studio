@@ -6,6 +6,7 @@ import { type Block } from "../context/payload.ts";
 import { bookRoot,checkedYaml } from "../store/library.ts";
 import { materialFiles,outlineFiles } from "../context/materials.ts";
 import { StoreError } from "../store/paths.mjs";
+import { fileModifiedAt } from "../store/index.ts";
 import { sceneParts,sceneNumber,positive } from "../desk/format.ts";
 import { resultMarkdown } from "../desk/proposals.ts";
 import { ledgers,eligibleRows,type Scope,type PostPurpose } from "./formats.ts";
@@ -69,7 +70,8 @@ export const postContext=inBookContext(async function (book:string,req:PostReque
       return sections.length?sections.join("\n"):full;
     }));
     add("卷大纲"+(audit?"与本章章末钩子":""),[...outlines,...(audit?[index]:[])],texts.join("\n\n")+(audit?"\n本章章末钩子："+(ch.章末钩子??"未填写"):""));
-    await addFiles("四张记忆台账",ledgers.map(k=>root+"/记忆/"+k+".yaml"));
+    const versioned=Number(meta.记忆版本)===3;
+    await addFiles(versioned?"本书记忆台账":"四张记忆台账",[...ledgers,...(versioned?["故事时间","实体","章摘要"]:[])].map(k=>root+"/记忆/"+k+".yaml"));
     if(audit){
       const clues=root+"/记忆/伏笔.yaml",table=root+"/设定/谜团揭示.yaml",plan=chapterPlan(ch,chapter);
       const ledger:LedgerRow[]=checkedYaml(sources[clues]).toJS();
@@ -98,6 +100,7 @@ export const postContext=inBookContext(async function (book:string,req:PostReque
     }
     add("本次指令",[],audit?"请连读并审校第 "+chapter+" 章。":"请抽取场景 "+req.sceneId+" 带来的台账增量。");
   }
-  return {auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
+  const sceneVersion=Number(meta.记忆版本)===3 && req.purpose==="记忆抽取"?new Date(await fileModifiedAt(sceneFile)).toISOString():undefined;
+  return {auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneVersion,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
 });
 export type PostBase=Awaited<ReturnType<typeof postContext>>;

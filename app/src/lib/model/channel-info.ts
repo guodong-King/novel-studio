@@ -12,7 +12,7 @@ export function effortPurpose(purpose:string):keyof EffortSettings {
   if(purpose==="起草节拍")return "节拍";
   if(purpose==="展开章纲" || purpose==="展开部卷")return purpose;
   if(purpose==="局部修改" || purpose==="反馈结果" || purpose==="规则回写" || purpose==="按章审校" || purpose==="写作暗示起草")return purpose;
-  if(purpose==="抽取" || purpose==="记忆抽取")return "抽取";
+  if(purpose==="抽取" || purpose==="记忆抽取" || purpose==="迁移补录")return "抽取";
   return "测试";
 }
 const common:Effort[]=["low","medium","high","xhigh"];

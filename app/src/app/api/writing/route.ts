@@ -1,4 +1,6 @@
 import { jsonBody, inputText, apiError } from "../../../lib/http";
+import { previewMigration,generateMigration,reviewMigration,commitMigration } from "../../../lib/migrate-v3/workflow";
+import type { TaskKind } from "../../../lib/migrate-v3/tasks";
 import { StoreError } from "../../../lib/store/paths.mjs";
 import { bookRoot } from "../../../lib/store/library";
 import { readSettings, saveSettings, resolveModel, type Settings } from "../../../lib/model/settings";
@@ -88,6 +90,10 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "migrationPreview":return previewMigration(book,inputText(b.kind) as TaskKind,inputText(b.key));
+    case "migrationGenerate":return generateMigration(book,inputText(b.id),jobId(),req.signal);
+    case "migrationReview":return reviewMigration(book,inputText(b.id),b.fields as Record<string,string>,b.reject===true);
+    case "migrationCommit":await commitMigration(book,inputText(b.id),inputText(b.token));return {};
     case "revealStatus":return {offer:await outstandingReveal(book)};
     case "syncRevealed": await syncRevealed(book,inputText(b.level));return {};
     case "impactStart":case "impactPreview":{

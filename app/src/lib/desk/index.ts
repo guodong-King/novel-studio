@@ -7,6 +7,7 @@ import { StoreError } from "../store/paths.mjs";
 import { nextStamp, stampPattern } from "../store/snapshots.mjs";
 import { findSceneFile } from "./scene-file.ts";
 import type { Effort, ChannelId } from "../model/types.ts";
+import { channelNames } from "../model/channel-info.ts";
 import { hasCode } from "../store/paths.mjs";
 
 type DraftOrigin = {channel:ChannelId;model:string;effort?:Effort};
@@ -136,10 +137,11 @@ export function chooseDraft(book: string, id: string, name: string) {
     const names = await draftNames(folder);
     if (!names.includes(name)) throw new StoreError("这个候选版本已不存在，请刷新。");
     scene.doc.set("状态","待审");
-    const header = scene.doc.toString();
     const versions = await Promise.all(names.map(async n => {
       const p = splitCandidate(await readData(folder + "/" + n));
-      return { name: n, warning: p.warning, content: sceneContent(header, p.body, p.notes) };
+      const origin=await draftOrigin(folder+"/"+n),header=scene.doc.clone();
+      header.set("写作通道",origin?channelNames[origin.channel]+" · "+origin.model:"来源待核对");
+      return { name: n, warning: p.warning, content: sceneContent(header.toString(), p.body, p.notes) };
     }));
     const selected = versions.find(v => v.name === name)!;
     for (const v of versions) if (v !== selected) await archiveVersion(scene.file, v.content);

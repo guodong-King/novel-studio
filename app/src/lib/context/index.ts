@@ -133,7 +133,7 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   });
   await addFiles("卷大纲", outlines.volumes, (text, file) =>
     file.split("/").at(-1)!.startsWith(volume) ? text : firstSections(text));
-  const memory = ["场景摘要","事实","伏笔","信息差"].map(n => root + "记忆/" + n + ".yaml");
+  const memory = ["场景摘要","事实","伏笔","信息差",...(Number(meta.记忆版本)===3?["故事时间","章摘要","实体"]:[])].map(n => root + "记忆/" + n + ".yaml");
   const [summaries,,foreshadow] = await addFiles("本书记忆", memory);
   let required:string[]|undefined;
   if(beats){

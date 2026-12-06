@@ -88,7 +88,7 @@ export function parseTable(raw:string,kind:OutlineNode["kind"],limit="",existing
   return {proposals,note,clues:clues.filter(c=>!previous.has(c.临时编号))};
 }
 type Revision={id:string;items:{proposal:Proposal;opinion:string}[];clues?:PlannedClue[];reserved?:string[]};
-type Setup={s:Snapshot;parent:OutlineNode;scope:Scope;allowed:number[];model:ReturnType<typeof resolveModel>;
+type Setup={s:Snapshot;parent:OutlineNode;scope:Scope;allowed:number[];model:ReturnType<typeof resolveModel>;versioned:boolean;
   blocks:ReturnType<typeof block>[];purpose:string;home:string;reviseNumbers?:number[];generated?:Proposal[];priorClues:PlannedClue[];reserved:string[];original?:string;sent:boolean};
 const sessions=cache<Setup>("展开提案");
 async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choices:{model?:string;effort?:string}={},revision?:Revision){
@@ -132,7 +132,7 @@ async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choi
       "\n新增条目不得复用已使用过的临时编号："+reserved.join("、")+"。";
   }
   blocks.push(block(blocks.length+1,"本次规划范围和要求",[],request));
-  return {s,parent,scope,allowed,model,blocks,purpose,home:settings.Codex专用目录,reviseNumbers,priorClues,reserved,original:revision?.id,generated:undefined as Proposal[]|undefined,sent:false};
+  return {s,parent,scope,allowed,model,blocks,purpose,versioned:Number(meta.记忆版本)===3,home:settings.Codex专用目录,reviseNumbers,priorClues,reserved,original:revision?.id,generated:undefined as Proposal[]|undefined,sent:false};
 }
 export const previewExpansion=inBookContext(async function (book:string,snapshot:string,key:string,scope:Scope,channel?:ChannelId,choices:{model?:string;effort?:string}={},revision?:Revision,workshop?:string){
   const setup=await prepare(snapshotFor(book,snapshot),key,scope,channel,choices,revision);
@@ -182,7 +182,7 @@ export function reviewExpansion(book:string,id:string,rows:Proposal[],state:Stat
   }
   if(parent.kind==="全书")assignParts(d,rows.map(r=>r.upper!));
   if(parent.kind==="卷")checkClueBasis([...rows.map(r=>r.basis??""),...clues.map(c=>c.依据)],new Set(s.ledger.map(r=>r.ID)));
-  const {resolved,additions}=resolveNewClues(plans,clues,s.ledger,p.reserved);
+  const {resolved,additions}=resolveNewClues(plans,clues,s.ledger,p.reserved,p.versioned);
   for(const plan of resolved)putChapter(d,parent.n,plan,state);
   const ledger=resolved.length?applyPlans(d,resolved):[],mapping=front(d.get(wholeFile)??"").meta.卷所属部??{};
   for(const {row} of additions)d.set(ledgerFile,insertEntry(d.get(ledgerFile)??"[]\n",[],row));

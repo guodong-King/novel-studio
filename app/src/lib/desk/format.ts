@@ -89,6 +89,6 @@ export function parseBeats(raw: string, expected: number): BeatDraft {
 }
 export function emptyScene(raw: string, chapter: number) {
   const info = beatInfo(raw, chapter);
-  return sceneContent(stringify({ 场景: info.id, 标题: info.title, 状态: "节拍草案", 节拍: raw.trimEnd() + "\n" }));
+  return sceneContent(stringify({ 场景: info.id, 标题: info.title, 状态: "节拍草案", 写作通道:"尚未定稿", 节拍: raw.trimEnd() + "\n" }));
 }
 

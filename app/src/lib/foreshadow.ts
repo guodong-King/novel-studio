@@ -3,7 +3,7 @@ export type PlannedClue={
   计划埋设章:number; 计划推进章:number[]; 计划回收章:number|null; 依据:string;
 };
 export type LedgerRow={
-  ID:string;内容?:string;状态?:string;埋设?:string;计划回收?:string;
+  ID:string;内容?:string;状态?:string;埋设?:string;埋设原文?:string;计划回收?:string;
   计划埋设章?:number|null;计划推进章?:number[];计划回收章?:number|null;
 };
 export const temporaryClueId=/^新[1-9]\d*$/;

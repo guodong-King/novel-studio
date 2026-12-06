@@ -17,7 +17,7 @@ export async function archiveMigrationInputs(book:string, name:string, inputs:st
     throw e;
   }
   for (const file of inputs) {
-    if (!file.startsWith(root+"/") && !file.startsWith("_shared/提示词模板/")) throw new StoreError("只能归档本书和本次改动的共享模板。");
+    if (!file.startsWith(root+"/") && !file.startsWith("_shared/提示词模板/") && file!=="_shared/新书模板/book.yaml") throw new StoreError("只能归档本书和本次改动的共享模板。");
     const relative=file.startsWith(root+"/")?file.slice(root.length+1):file;
     const target=await checkedPath(dir,relative);
     await mkdir(path.dirname(target),{recursive:true});

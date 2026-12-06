@@ -3,7 +3,8 @@ import { StoreError } from "../store/paths.mjs";
 import { insertEntry,setField } from "./yaml.ts";
 import { ledgers, type MemoryItem,type Fields } from "./formats.ts";
 import { formalClueId,nextClueNumber } from "../foreshadow.ts";
-export function memoryChange(source:string,item:MemoryItem,scene:string){
+import { compareScenes,factVersion,sceneRefs } from "../migrate-v3/facts.ts";
+export function memoryChange(source:string,item:MemoryItem,scene:string,version?:string){
   const {table,fields:f}=item;
   if(!ledgers.includes(table)||!f||!Object.values(f).every(v=>typeof v==="string"))throw new StoreError("台账条目格式不正确。");
   const rows=checkedYaml(source).toJS();
@@ -21,6 +22,7 @@ export function memoryChange(source:string,item:MemoryItem,scene:string){
   let index=-1,values:Fields={},history:Fields|undefined;
   if(table==="场景摘要"){
     values=fields("场景","标题","摘要");
+    if(version)values.依据版本=version;
     if(values.场景!==scene)throw new StoreError("摘要的场景号必须是本场。");
     index=match(r=>r.场景===scene,true);
     if(index<0){
@@ -33,13 +35,34 @@ export function memoryChange(source:string,item:MemoryItem,scene:string){
       fields("原值");
       index=match(r=>r.主体===f.主体&&r.属性===f.属性&&String(r.值)===f.原值);
     }else if(f.操作!=="新增")throw new StoreError("事实操作应为新增或修改。");
+    if(version || rows.some(r=>r.ID && r.生效起)){
+      const {主体,属性,值,出处}=values;
+      const next=factVersion({主体,属性,值,出处},1+Math.max(0,...rows.map(r=>Number(/^E(\d+)$/.exec(r.ID)?.[1]??0))));
+      if(!next.出处.includes(scene))throw new StoreError("事实出处应包括本场，请核对。");
+      next.生效起=scene;
+      const matches=rows.filter(r=>r.主体===主体 && r.属性===属性);
+      const previous=matches.filter(r=>!r.生效止);
+      if(previous.length>1 || matches.some(r=>compareScenes(r.生效起,scene)>0))
+        throw new StoreError("这项属性已有冲突或后续版本，请在台账中核对，未覆盖历史。");
+      const old=previous[0];
+      if(!old)return {source:insertEntry(source,[],next),before:null,after:next};
+      if(index<0 || rows[index]!==old)throw new StoreError("已有这项事实，请选修改并填写当前原值。");
+      if(old.类型==="恒定" || old.生效起===scene){
+        const refs=Array.from(new Set([...sceneRefs(old.出处),...next.出处])).sort(compareScenes);
+        source=setField(setField(source,[index],"值",值),[index],"出处",refs);
+        return {source,before:old,after:{...old,值,出处:refs}};
+      }
+      next.取代=old.ID;
+      source=setField(source,[index],"生效止",scene);
+      return {source:insertEntry(source,[],next),before:old,after:[{...old,生效止:scene},next]};
+    }
   }else if(table==="信息差"){
     values=fields("信息","读者得知于","主角得知于");
     if(f.操作==="修改")index=match(r=>r.信息===f.信息);
     else if(f.操作!=="新增")throw new StoreError("信息差操作应为新增或修改。");
   }else if(f.操作==="新增"){
     if(f.ID&&rows.some(r=>r.ID===f.ID))throw new StoreError(f.ID+" 已有账本条目，请使用原编号更新，不要重复新增。");
-    const newRow={ID:formalClueId(nextClueNumber(rows)),...fields("内容"),埋设:scene,...fields("计划回收"),状态:"已埋",变动历史:[{场景:scene,变动:"埋设"}]};
+    const newRow={ID:formalClueId(nextClueNumber(rows)),...fields("内容"),埋设:scene,...(version?{埋设原文:""}:{}),...fields("计划回收"),状态:"已埋",变动历史:[{场景:scene,变动:"埋设"}]};
     return {source:insertEntry(source,[],newRow),before:null,after:newRow};
   }else{
     if(!["推进","回收","改状态"].includes(f.操作))throw new StoreError("伏笔操作不正确。");

@@ -29,8 +29,9 @@ export function parseMemory(raw:string){
     const rows=table==="场景摘要"?[data?.[table]]:data?.[table];
     if(!Array.isArray(rows))throw Error("缺少清单："+table);
     for(const row of rows){
-      if(!row || typeof row!=="object" || Array.isArray(row) || !Object.values(row).every(v=>v===null || typeof v==="string"||typeof v==="number"))throw Error(table+"条目格式不正确。");
-      items.push({table,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,String(v??"")]))});
+      if(!row || typeof row!=="object" || Array.isArray(row) || !Object.entries(row).every(([k,v])=>v===null || typeof v==="string"||typeof v==="number" ||
+        table==="事实" && k==="出处" && Array.isArray(v) && v.every(s=>typeof s==="string")))throw Error(table+"条目格式不正确。");
+      items.push({table,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,Array.isArray(v)?v.join("、"):String(v??"")]))});
     }
   }
   return {items,note};

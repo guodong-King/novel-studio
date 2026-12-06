@@ -2,7 +2,7 @@ import path from "node:path";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
-import { link, mkdir, readFile, readdir, rmdir, stat, unlink } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rmdir, stat, unlink, utimes } from "node:fs/promises";
 import { atomicWrite } from "./atomic.ts";
 import { checkedPath, getPaths, hasCode, StoreError, studioPath } from "./paths.mjs";
 import { nextStamp, stampPattern } from "./snapshots.mjs";
@@ -140,7 +140,7 @@ export async function restoreHistory(relPath: string, versionId: string, expecte
 
 export type FileChange = {file:string; before:string; after:string};
 // 预览持有文件原文。共用单文件保存队列，先核对整批（含只读条件），再逐文件原子发布。
-export type BatchEntry = {file:string; before:string|null; after:string|null};
+export type BatchEntry = {file:string; before:string|null; after:string|null; preserveTimes?:{atime:number;mtime:number}};
 export function writeBatch(changes:BatchEntry[], checkDirectories?:()=>Promise<void>,removeEmptyFolders:string[]=[]) {
   const save=pending.then(()=>withMessage("未能保存这批更改，请刷新后核对。",async()=>{
     await checkDirectories?.();
@@ -152,7 +152,7 @@ export function writeBatch(changes:BatchEntry[], checkDirectories?:()=>Promise<v
       if(current!==change.before)throw new StoreError("文件已变化，请刷新并重新预览；本批未写入："+change.file);
       if(change.before!==change.after)files.push({...change,target,dir:await historyDir(change.file)});
     }
-    const written:{target:string;after:string|null;before:string|null;version?:string}[]=[];
+    const written:(BatchEntry & {target:string;version?:string})[]=[];
     const newFolders=new Set<string>();
     const removedFolders:string[]=[];
     try {
@@ -182,6 +182,8 @@ export function writeBatch(changes:BatchEntry[], checkDirectories?:()=>Promise<v
           version=await saveVersionedFile(f.target,f.dir,f.after,{content:f.before});
         }
         written.push({...f,version});
+        // 纯结构迁移保留原稿时间，使按场景修改日期记录的摘要不会立即过期。
+        if(f.preserveTimes)await utimes(f.target,f.preserveTimes.atime,f.preserveTimes.mtime);
       }
       for(const rel of removeEmptyFolders){
         const folder=await studioPath(rel,true);
@@ -198,6 +200,7 @@ export function writeBatch(changes:BatchEntry[], checkDirectories?:()=>Promise<v
         if(current!==f.after)continue;
         if(f.before===null) await unlink(f.target);
         else await atomicWrite(f.target,f.before);
+        if(f.before!==null && f.preserveTimes)await utimes(f.target,f.preserveTimes.atime,f.preserveTimes.mtime);
         if(f.version)await unlink(f.version);
       }
       for(const dir of [...newFolders].sort((a,b)=>b.length-a.length)){
