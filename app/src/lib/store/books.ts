@@ -17,7 +17,7 @@ export async function createBook(input: NewBook) {
   return withMessage("新建失败，请检查新书模板和磁盘空间。", async () => {
     const target = await studioPath(root, true);
     if ((await listDir("books")).some(e => e.name.toLowerCase() === input.id)) throw new StoreError(duplicate);
-    const tree = await fileTree(template, "", name => !temporaryName(name));
+    const tree = await fileTree(template, "", name => name !== ".gitkeep" && !temporaryName(name));
     if (!tree.some(e => e.file === "book.yaml" && !e.children)) throw new StoreError("新书模板缺少作品资料 book.yaml。");
     const staging = await mkdtemp(path.join(path.dirname(target), ".新书-"));
     async function copy(entries: TreeEntry[]) {

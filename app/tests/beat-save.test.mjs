@@ -73,7 +73,7 @@ test("两页基于同一份原稿保存，或仅外部注释有变化，过期�
   assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
   assert.ok(results.some(r=>r.status==="rejected" && r.reason instanceof EditConflict));
 });
-test("同页保存回答后可用新基线保存节拍，局部修改第十块读到新节拍与已存意见",async()=>{
+test("同页保存回答后可用新基线保存节拍，局部修改末块读到新节拍与已存意见",async()=>{
   await writeText(file,raw("待审"));
   const s=await getScene(book,id);
   const saved=await saveAnswers(book,id,["灯色要淡"],"保留木船",{
@@ -81,8 +81,8 @@ test("同页保存回答后可用新基线保存节拍，局部修改第十块�
   });
   await saveBeat(book,id,"换为黄昏靠岸",false,saved.source);
   const blocks=await assembleContext(book,{chapter:1,sceneId:id,purpose:"局部修改"});
-  assert.match(blocks[9].text,/本场节拍：\n换为黄昏靠岸/);assert.doesNotMatch(blocks[9].text,/旧的节拍/);
-  assert.match(blocks[9].text,/灯色要淡/);assert.match(blocks[9].text,/保留木船/);
+  assert.match(blocks.at(-1).text,/本场节拍：\n换为黄昏靠岸/);assert.doesNotMatch(blocks.at(-1).text,/旧的节拍/);
+  assert.match(blocks.at(-1).text,/灯色要淡/);assert.match(blocks.at(-1).text,/保留木船/);
 });
 test("单行、空值、缺少节拍和行内映射均可编辑，缩进与注释不破坏新值",()=>{
   for(const header of [

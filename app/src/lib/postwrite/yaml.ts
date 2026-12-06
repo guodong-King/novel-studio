@@ -50,7 +50,8 @@ export function setField(s:string,path:Path,key:string,value:unknown){
   if(isScalar(node)&&node.value===value)return s;
   if(map.flow || typeof value==="string" && !value.includes("\n") && isScalar(node) && !node.type?.startsWith("BLOCK")){
     const rendered=map.flow?JSON.stringify(value):fragment(value);
-    return s.slice(0,start)+rendered+s.slice(end);
+    const space=start===end && s[start-1]===":"?" ":"";
+    return s.slice(0,start)+space+rendered+s.slice(end);
   }
   const sep=pair.srcToken?.sep?.find(t=>t.type==="map-value-ind");
   if(!sep)throw new StoreError("无法定位字段："+key);

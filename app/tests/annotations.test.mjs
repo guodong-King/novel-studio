@@ -71,13 +71,13 @@ test("批注多行、中英文引号、大于号、空行和伪标题往返；�
   assert.equal(after.slice(after.indexOf("## 反馈结果")),original.slice(original.indexOf("## 反馈结果")));
   assert.ok((await listHistory(file)).length>=5);
 });
-test("仅有批注也能预览及确认：第十块含所有本轮批注，替换可落在批注之外",async()=>{
+test("仅有批注也能预览及确认：末块含所有本轮批注，替换可落在批注之外",async()=>{
   await writeText(file,original);await add("窗台有𠮷字。","批注甲");await add("灯亮了。","批注乙");
   const req={purpose:"局部修改",chapter:1,sceneId:id};
   const blocks=await assembleContext(book,req);
-  assert.equal(blocks.length,10);
+  assert.equal(blocks.at(-1).name,"本场节拍、当前正文与修改要求");
   for(const [n,q,o] of [[1,"窗台有𠮷字。","批注甲"],[2,"灯亮了。","批注乙"]]){
-    assert.ok(blocks[9].text.includes("批注 "+n+"：\n原文：\n"+q+"\n意见：\n"+o));
+    assert.ok(blocks.at(-1).text.includes("批注 "+n+"：\n原文：\n"+q+"\n意见：\n"+o));
   }
   const previous=channels.claude;
   const raw="<<<原文\n木船靠岸。\n===新文\n木船停稳了。\n>>>\n说明：回应本轮衔接意见。\n\n## 没有改的意见\n无";

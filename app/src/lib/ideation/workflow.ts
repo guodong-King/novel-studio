@@ -10,6 +10,8 @@ import { assembleRoom,type RunInput } from "./context.ts";
 import { openSession,writable,persist,newSession,type NewSession,type OpenSession } from "./sessions.ts";
 import { type SessionView,type Round } from "./types.ts";
 import { parseResult } from "./formats.ts";
+import { stageWorkshop,workshopTarget } from "../workshop/proposals.ts";
+import { stringify } from "yaml";
 import { stageTarget } from "./targets.ts";
 
 export async function createRoom(book:string,input:NewSession){
@@ -38,7 +40,7 @@ function take<T extends {book:string}>(entries:Map<string,{at:number;value:T}>,b
 }
 export async function previewRoom(book:string,file:string,version:string,input:RunInput,choice:Choice={},second:Choice={}){
   const open=await openSession(book,file);writable(open,version);
-  const context=await assembleRoom(book,open.session,input),settings=await readSettings();
+  const context=await assembleRoom(book,open.session,input,open.path),settings=await readSettings();
   const model=resolveModel(settings,input.tool,context.meta,choice.channel,choice);
   const models=[model];
   if(input.dual){
@@ -62,7 +64,11 @@ export function generateRoom(book:string,id:string,job:string,signal?:AbortSigna
       const round:Round={时间:new Date().toISOString(),工具:p.input.tool,通道:channelNames[model.channel],型号:response.model,深度:model.effort,原文:response.text,
         本轮方向:open.session.方向,本轮约束:open.session.约束,调用记录:response.key,
         人物:p.input.people,追问:p.input.question,追问对象:p.input.about,计算报告:p.context.report||undefined,目标:p.context.proposal};
-      try{round.结果=parseResult(round.工具,round.原文,p.input.people,new Set(p.context.known));}
+      try{
+        const parsed=parseResult(round.工具,round.原文,p.input.people,new Set(p.context.known));
+        if(open.session.工坊?.步骤===2 && round.工具==="方案生成" && parsed.方案.length!==3)throw new StoreError("世界观方向需要三个方案，请重新生成或填写自己的方向。");
+        round.结果=parsed;
+      }
       catch(e){round.提示=e instanceof StoreError?e.message:"未读出完整方案，请查看保留的原文。";}
       if(round.工具==="结构评估")open.session.类别="结构评估";
       if(round.追问)open.session.作者记录.push("追问 "+round.追问对象+"："+round.追问);
@@ -79,11 +85,24 @@ export async function reviewRoom(book:string,file:string,version:string,index:nu
   const r=open.session.轮次[index],target=r?.目标,patch=r?.结果?.替换;
   if(r?.工具!=="收敛"||!target||!patch||target.已写入||open.session.类别==="结构评估")throw new StoreError("请选择尚未写入的收敛提案。");
   if(target.选案!==JSON.stringify([open.session.选中,open.session.组合说明]))throw new StoreError("作者选择已改变，请按当前选择重新收敛。");
-  const changes=await stageTarget(await planningOutline(book),target,{...patch,新文:newText});
+  const s=await planningOutline(book),notes=open.session.工坊,priorNote=notes?.结论??"";
+  const changes=notes?await stageWorkshop(s,open.session,target,newText):await stageTarget(s,target,{...patch,新文:newText});
   target.已写入=true;patch.新文=newText;
-  open.session.作者记录.push("确认写入第 "+(index+1)+" 轮："+target.文件+(target.字段?" · "+target.位置+" · "+target.字段:"")+"（见该轮的原文和最终新文）。");
-  const id=memory(reviews,{book,open,changes});
-  return {id,diffs:changes.filter(f=>f.before!==f.after).map(f=>({file:f.file,before:f.before??"",after:f.after??""}))};
+  const written=notes?changes.filter(c=>c.before!==c.after).map(c=>c.file.slice(s.root.length+1)).join("、")||"本步会话结论":target.文件;
+  open.session.作者记录.push("确认写入第 "+(index+1)+" 轮："+written+(target.字段?" · "+target.位置+" · "+target.字段:"")+"（见该轮的原文和最终新文）。");
+  const diffs=changes.filter(f=>f.before!==f.after).map(f=>({file:f.file,before:f.before??"",after:f.after??""}));
+  if(notes?.结论 && priorNote!==notes.结论)diffs.push({file:open.file+" · 会话结论",before:priorNote,after:notes.结论});
+  if(!diffs.length)throw new StoreError("没有需要写入的差异。");
+  return {id:memory(reviews,{book,open,changes}),diffs};
+}
+// 作者自拟的世界观也要经过相同的差异确认，不必先调用模型。
+export async function ownDirection(book:string,file:string,version:string,text:string){
+  const open=await openSession(book,file);writable(open,version);
+  if(open.session.工坊?.步骤!==2||!text.trim())throw new StoreError("请在世界观步骤填写自己的方向。");
+  const {proposal}=await workshopTarget(await planningOutline(book),open.session,[]);
+  const replacement={原文:"",新文:stringify({采用方向:text.trim()}),设定依据:"作者自拟方向",伏笔依据:[],建议新增设定:"由作者核对"};
+  open.session.轮次.push({工具:"收敛",通道:"作者自拟",型号:"未调用模型",时间:new Date().toISOString(),原文:text.trim(),目标:proposal,结果:{方案:[],说明:{},替换:replacement}});
+  return persist(open);
 }
 export async function commitRoom(book:string,id:string){
   const review=take(reviews,book,id);

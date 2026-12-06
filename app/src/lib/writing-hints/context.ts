@@ -1,13 +1,15 @@
 import { fillTemplate, scopedReader } from "../context/index.ts";
 import { materialFiles, outlineFiles } from "../context/materials.ts";
-import { block, type Block } from "../context/payload.ts";
+import { scopedBlock,inBookContext } from "../context/scope.ts";
+import { type Block } from "../context/payload.ts";
 import { ledgers } from "../postwrite/formats.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 import { hintPurpose, mysteryPath, type HintProposal } from "./formats.ts";
 import { hintLayers } from "./layers.ts";
 
-export async function hintContext(book:string,levels:string[],revision?:{previous:HintProposal;opinion:string}) {
+export const hintContext=inBookContext(async function (book:string,levels:string[],revision?:{previous:HintProposal;opinion:string}) {
+  const block=scopedBlock(book);
   const root=bookRoot(book), io=scopedReader(book);
   const file=root+"/"+mysteryPath, bookFile=root+"/book.yaml", template="_shared/提示词模板/"+hintPurpose+".md";
   const [source,bookText,instruction]=await Promise.all([file,bookFile,template].map(io.read));
@@ -36,4 +38,4 @@ export async function hintContext(book:string,levels:string[],revision?:{previou
   }
   blocks.push(block(blocks.length+1,"本次起草要求",[],task));
   return {file,source,blocks,meta,layers};
-}
+});

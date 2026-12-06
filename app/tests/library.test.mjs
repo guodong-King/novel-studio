@@ -38,7 +38,7 @@ test("新书复制整个模板，保留空目录和注释，中文、引号、�
   assert.deepEqual([m.id, m.书名, m.类型, m.一句话], [input.id, input.title, input.genre, input.premise]);
   assert.match(source, /# 写作助手据此禁止泄底/);
   assert.ok((await readText(prefix + "风格/风格画像.md")).includes("# " + input.title + " · 风格画像"));
-  for (const d of ["构思", "归档", "附录/空目录"]) assert.deepEqual(await readdir(disk(prefix + d)), []);
+  for (const d of ["构思/会话", "设定/人物", "归档", "附录/空目录"]) assert.deepEqual(await readdir(disk(prefix + d)), []);
   assert.deepEqual(await readdir(disk(prefix + "正文/第01卷")), ["_章节.yaml"]);
   assert.deepEqual(await listHistory(prefix + "book.yaml"), []);
 });

@@ -3,7 +3,7 @@ import { stringify } from "yaml";
 import { bookRoot,checkedYaml,documentPath } from "../store/library.ts";
 import { readText,type BatchEntry } from "../store/index.ts";
 import { StoreError,hasCode } from "../store/paths.mjs";
-import { block } from "../context/payload.ts";
+import { scopedBlock,inBookContext } from "../context/scope.ts";
 import { fillTemplate } from "../context/index.ts";
 import { searchTerms,type Entry } from "../postwrite/library.ts";
 import { findScene } from "../desk/index.ts";
@@ -35,7 +35,8 @@ export function startImpact(input:Input){
 async function optional(path:string,fallback:string){
   try{return await readText(path);}catch(e){if(e instanceof Error&&hasCode(e.cause,"ENOENT"))return fallback;throw e;}
 }
-export async function impactContext(book:string,input:Input,terms:string[]){
+export const impactContext=inBookContext(async function (book:string,input:Input,terms:string[]){
+  const block=scopedBlock(book);
   const description=subject(input),root=bookRoot(book)+"/",file=documentPath(book,input.file);
   if(await readText(file)!==input.before)throw new StoreError("设定底稿已变化，请重新载入再分析。");
   if(!Array.isArray(terms)||!terms.every(t=>typeof t==="string"))throw new StoreError("请逐个填写搜索词。");
@@ -70,7 +71,7 @@ export async function impactContext(book:string,input:Input,terms:string[]){
     add(name,[path],await optional(path,"本书尚无此文件。"));
   }
   return {blocks,description,meta,targets,ledgerSources,hits};
-}
+});
 type Run={created:number;book:string;input:Input;base:Awaited<ReturnType<typeof impactContext>>;
   model:ReturnType<typeof resolveModel>;home:string;items?:ImpactItem[]};
 const runtime=globalThis as typeof globalThis & {novelImpacts?:Map<string,Run>};

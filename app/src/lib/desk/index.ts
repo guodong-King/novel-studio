@@ -44,6 +44,15 @@ export async function getScene(book: string, id: string) {
   return { id, source:scene.source, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
     extracted:String(scene.doc.get("记忆抽取")??""), body: scene.body, notes: scene.notes, drafts };
 }
+export async function collectExcerpt(book:string,id:string,excerpt:string,focus:string){
+  const scene=await findScene(book,id),text=excerpt.trim().replace(/\r\n/g,"\n");
+  if(scene.doc.get("状态")!=="已通过"||!text||!scene.body.replace(/\r\n/g,"\n").includes(text))
+    throw new StoreError("请从本书已通过的正文中重新选取段落。");
+  const file=bookRoot(book)+"/风格/范文库.md",before=await readText(file);
+  const entry="### "+(focus.trim().replace(/[\r\n]+/g," ")||"选段")+" · 场景 "+id+"\n\n"+text;
+  if(before.includes(entry))throw new StoreError("这段文字已经收入本书范文库。");
+  await writeBatch([{file:scene.file,before:scene.source,after:scene.source},{file,before,after:before.trimEnd()+"\n\n"+entry+"\n"}]);
+}
 export async function requireConfirmed(book: string, id: string) {
   const scene = await findScene(book,id);
   if (!["节拍已确认","待审"].includes(String(scene.doc.get("状态")))) throw new StoreError("请先确认本场景节拍，再生成正文。");
@@ -55,14 +64,13 @@ export function edit<T>(action: () => Promise<T>) {
   pending = next.catch(() => {});
   return next;
 }
-export function adoptBeats(book: string, draft: BeatDraft) {
-  return edit(async () => {
+export async function stageBeats(book: string, draft: BeatDraft, volume?:number) {
     const ch = positive(draft.chapter);
     if (typeof draft.title !== "string" || !draft.title.trim() || !Array.isArray(draft.beats) || !draft.beats.length)
       throw new StoreError("请填写章名并至少保留一个场景。");
     const meta = await bookMetadata(book);
     const existing = await deskIndex(book);
-    const vol = existing.find(c=>c.chapter===ch)?.volume??positive(meta.当前卷 ?? 1);
+    const vol = existing.find(c=>c.chapter===ch)?.volume??volume??positive(meta.当前卷 ?? 1);
     const folder = bookRoot(book) + "/正文/第" + String(vol).padStart(2,"0") + "卷";
     const index = folder + "/_章节.yaml";
     const nextChapter = Math.max(0, ...existing.map(c => c.chapter)) + 1;
@@ -94,7 +102,12 @@ export function adoptBeats(book: string, draft: BeatDraft) {
       const entry={章:ch,章名:draft.title,场景:ids,章末钩子:draft.hook,按章审校:null,备注:null};
       chapterText=rows.length?insertEntry(chapterText,["章节"],entry):setField(chapterText,[],"章节",[entry]);
     }
-    await writeBatch([...files.map(f=>({file:f.file,before:null,after:f.content})),{file:index,before,after:chapterText}]);
+    return {ids,changes:[...files.map(f=>({file:f.file,before:null,after:f.content})),{file:index,before,after:chapterText}]};
+}
+export function adoptBeats(book: string, draft: BeatDraft) {
+  return edit(async () => {
+    const {changes,ids}=await stageBeats(book,draft);
+    await writeBatch(changes);
     return ids;
   });
 }

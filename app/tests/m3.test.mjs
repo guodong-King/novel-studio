@@ -110,14 +110,14 @@ test("批准写入与状态流转；手写结果与替换旧表必须确认，�
  rows[0][2]="手写结论";await approveScene(book,id,rows,b,true);assert.match((await base()).result,/手写结论/);
  const source=await readText(file),manual=manualSceneEdit(source,source.replace("灯熄了。","灯又亮了。"));assert.match(manual.content,/状态: 待审/);assert.match(manual.notice,/待审/);
 });
-test("局改复用 2～9 块，末块含当前全文和本轮意见；反馈结果只读六块，双向作品隔离",async()=>{
+test("局改复用写作资料块，末块含当前全文和本轮意见；反馈结果只读六块，双向作品隔离",async()=>{
  await writeText(file,original);await saveAnswers(book,id,["改灯","通过"],"补上雨声",await base());
  const boiler=await assembleContext(book,{...req,purpose:"生成正文"});
  const touched=[];
  const io={readText:p=>{touched.push(p);return readText(p)},listDir:p=>{touched.push(p);return listDir(p)}};
  const edit=await assembleContext(book,{...req,purpose:"局部修改"},io);
- assert.deepEqual(edit.slice(1,9),boiler.slice(1,9));assert.doesNotMatch(edit[0].text,/<!--|\{书名\}/);
- assert.ok(edit[9].text.includes((await base()).body));assert.match(edit[9].text,/船进港/);assert.match(edit[9].text,/补上雨声/);
+ assert.deepEqual(edit.slice(1,-1),boiler.slice(1,-1));assert.doesNotMatch(edit[0].text,/<!--|\{书名\}/);
+ assert.ok(edit.at(-1).text.includes((await base()).body));assert.match(edit.at(-1).text,/船进港/);assert.match(edit.at(-1).text,/补上雨声/);
  assert.ok(touched.every(p=>p.startsWith("_shared/")||p.startsWith("books/"+book+"/")));
  touched.length=0;const result=await assembleContext(book,{...req,purpose:"反馈结果"},io);
  assert.equal(result.length,6);assert.match(result[4].text,/第 1 轮意见/);assert.ok(!result.map(b=>b.text).join("").includes("木门没有锁"));

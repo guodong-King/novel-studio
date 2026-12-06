@@ -1,7 +1,8 @@
 import { hiddenLayers, truthPhrases, findLeaks, mysteryRows, type Leak } from "../context/isolation.ts";
 import { chapterPlan, actions, type LedgerRow } from "../outline/fields.ts";
 import { scopedReader,fillTemplate } from "../context/index.ts";
-import { block, type Block } from "../context/payload.ts";
+import { scopedBlock,inBookContext } from "../context/scope.ts";
+import { type Block } from "../context/payload.ts";
 import { bookRoot,checkedYaml } from "../store/library.ts";
 import { materialFiles,outlineFiles } from "../context/materials.ts";
 import { StoreError } from "../store/paths.mjs";
@@ -12,7 +13,8 @@ import { ledgers,eligibleRows,type Scope,type PostPurpose } from "./formats.ts";
 export const sharedRules="_shared/通用写作规则.md";
 export type Redraft={rows:string[];scope:Scope;target:string};
 export type PostRequest={purpose:PostPurpose;chapter:number;sceneId?:string;redraft?:Redraft};
-export async function postContext(book:string,req:PostRequest,storage?:Parameters<typeof scopedReader>[1]){
+export const postContext=inBookContext(async function (book:string,req:PostRequest,storage?:Parameters<typeof scopedReader>[1]){
+  const block=scopedBlock(book);
   const io=scopedReader(book,storage);
   const chapter=positive(req.chapter),root=bookRoot(book),sources:Record<string,string>={};
   const read=async(file:string)=>sources[file]??(sources[file]=await io.read(file));
@@ -97,5 +99,5 @@ export async function postContext(book:string,req:PostRequest,storage?:Parameter
     add("本次指令",[],audit?"请连读并审校第 "+chapter+" 章。":"请抽取场景 "+req.sceneId+" 带来的台账增量。");
   }
   return {auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
-}
+});
 export type PostBase=Awaited<ReturnType<typeof postContext>>;

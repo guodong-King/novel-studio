@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { requestJson } from "./client-request";
 
 export function NewBookForm() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false),[wizard,setWizard]=useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -12,12 +12,13 @@ export function NewBookForm() {
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     try {
       const { id } = await requestJson("/api/books", fields);
-      window.location.assign("/books/" + id);
+      window.location.assign("/books/" + id + (wizard?"/workshop":""));
     } catch (error) { setMessage((error as Error).message); setBusy(false); }
   }
   return <section className="new-book">
     <div className="actions">
-      <button className="primary" aria-expanded={open} onClick={() => setOpen(!open)}>＋ 新建作品</button>
+      <button className="primary" aria-expanded={open} onClick={() => {setWizard(false);setOpen(!open||wizard);}}>＋ 新建作品</button>
+      <button aria-expanded={open&&wizard} onClick={()=>{setWizard(true);setOpen(!open||!wizard);}}>用设定工坊向导新建</button>
       <a className="button" href="/api/export?kind=all">导出全部作品（zip）</a>
     </div>
     {open && <form className="panel book-form" onSubmit={create} noValidate>
@@ -27,7 +28,7 @@ export function NewBookForm() {
       <label>类型<input name="genre" /></label>
       <label>一句话介绍<textarea name="premise" rows={2} /></label>
       {message && <p className="notice" role="alert">{message}</p>}
-      <div className="actions"><button className="primary" disabled={busy}>{busy ? "正在创建…" : "创建作品"}</button>
+      <div className="actions"><button className="primary" disabled={busy}>{busy ? "正在创建…" : wizard?"创建并进入设定工坊":"创建作品"}</button>
         <button type="button" disabled={busy} onClick={() => setOpen(false)}>取消</button></div>
     </form>}
   </section>;

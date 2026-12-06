@@ -6,12 +6,15 @@ import { channelNames,effortNames,effortOptions } from "../lib/model/channel-inf
 import { cardsOf,chapterFields,tools,type RoomCatalog,type SessionItem,type SessionView,type Tool } from "../lib/ideation/types";
 import { FileDiff,IdeationRound,ReportText } from "./ideation-round";
 
-type Props={book:string;title:string;catalog:RoomCatalog;initialList:SessionItem[];initialNode?:string;active:SessionView|null;
+import { WorkshopPanel } from "./workshop";
+import type { ChecklistItem } from "../lib/workshop/steps";
+
+type Props={checklist:ChecklistItem[];book:string;title:string;catalog:RoomCatalog;initialList:SessionItem[];initialNode?:string;active:SessionView|null;
   defaults:Record<string,ModelDefaults>;codexModel:string};
-type OpenProps=Pick<Props,"book"|"catalog"|"defaults"|"codexModel"> & {view:SessionView;saved:(view:SessionView)=>void};
+type OpenProps=Pick<Props,"book"|"checklist"|"catalog"|"defaults"|"codexModel"> & {view:SessionView;saved:(view:SessionView)=>void};
 type View=Preview & {models:ModelDefaults[];report:string};
 type Review={id:string;diffs:{file:string;before:string;after:string}[]};
-function OpenRoom({book,view,catalog,defaults,codexModel,saved}:OpenProps){
+function OpenRoom({book,checklist,view,catalog,defaults,codexModel,saved}:OpenProps){
   const {session:s,file}=view,closed=s.状态==="已结束",job=useModelTask(),choices=useModelChoices();
   const [direction,setDirection]=useState(s.方向),[limit,setLimit]=useState(s.约束),[archive,setArchive]=useState(s.参考存档);
   const [tool,setTool]=useState<Tool>(s.类别==="结构评估"?"结构评估":"方案生成"),[people,setPeople]=useState<string[]>([]);
@@ -51,13 +54,14 @@ function OpenRoom({book,view,catalog,defaults,codexModel,saved}:OpenProps){
     saved(await writing({book,action:"roomCreate",input:{标题:"追问 · "+q.replace(/[\\/:*?"<>|\r\n]/g," ").slice(0,48),节点:s.节点,方向:q,约束:s.约束,参考存档:s.参考存档,类别:"构思"}}));
   });}
   const assessment=s.类别==="结构评估"||tool==="结构评估";
-  return <div className="stack"><header className="panel stack"><div className="outline-heading"><h2>{s.标题}</h2><span className="status">{s.状态}</span></div>
+  return <div className="stack">{s.工坊&&<WorkshopPanel book={book} view={view} saved={saved} checklist={checklist} busy={job.busy||!!preview||!!review}/>}
+    <header className="panel stack"><div className="outline-heading"><h2>{s.标题}</h2><span className="status">{s.状态}</span></div>
     <p>{s.节点名称} · {s.日期} · {s.轮次.length} 轮</p>
     <fieldset disabled={closed||job.busy||!!preview||!!review} className="stack"><label>方向、情境或剧情点<textarea value={direction} onChange={e=>setDirection(e.target.value)}/></label>
       <label>约束<textarea value={limit} onChange={e=>setLimit(e.target.value)}/></label>
       <label className="check-row"><input type="checkbox" checked={archive} onChange={e=>setArchive(e.target.checked)}/>参考存档（发散时附上否决理由）</label>
       {!closed&&<div className="actions"><button disabled={!dirty} onClick={()=>decision(directions)}>保存方向与约束</button>
-        <button disabled={dirty} onClick={()=>decision({op:"结束"})}>标记结束</button></div>}</fieldset></header>
+        {!s.工坊&&<button disabled={dirty} onClick={()=>decision({op:"结束"})}>标记结束</button>}</div>}</fieldset></header>
     {job.message&&<p role="alert" className="notice">{job.message}</p>}{job.progress}
     {s.轮次.map((r,i)=><IdeationRound key={i} r={r} i={i} s={s} checked={checked} toggle={k=>setChecked(checked.includes(k)?checked.filter(v=>v!==k):[...checked,k])}
       ask={ask} follow={fork} locked={!!r.目标?.锁定||catalog.nodes.some(n=>n.key===r.目标?.位置&&n.state==="已锁定")} busy={job.busy||!!preview||!!review}
@@ -76,7 +80,7 @@ function OpenRoom({book,view,catalog,defaults,codexModel,saved}:OpenProps){
       <label>构思工具<select value={tool} onChange={e=>{setTool(e.target.value as Tool);setAbout("");setQuestion("");}}>{tools.map(t=><option key={t}
         disabled={(s.类别==="结构评估"&&t!=="结构评估")||(t==="结构评估"&&(!["部","卷"].includes(node?.kind??"")||s.轮次.some(r=>r.工具!=="结构评估")))||(t==="收敛"&&!s.选中.length)}>{t}</option>)}</select></label>
       {tool==="人物推演"&&<fieldset><legend>参与推演的人物</legend>{catalog.people.map(n=><label className="check-row" key={n}><input type="checkbox" checked={people.includes(n)} onChange={()=>setPeople(people.includes(n)?people.filter(v=>v!==n):[...people,n])}/>{n}</label>)}</fieldset>}
-      {tool==="收敛"&&<><label>写入目标<select value={target} onChange={e=>setTarget(e.target.value)}><optgroup label="大纲与章纲">{catalog.nodes.filter(n=>n.kind!=="场").map(n=><option key={n.key} value={n.key}>{n.title}{n.state==="已锁定"?"（已锁定）":""}</option>)}</optgroup>
+      {tool==="收敛"&&!s.工坊&&<><label>写入目标<select value={target} onChange={e=>setTarget(e.target.value)}><optgroup label="大纲与章纲">{catalog.nodes.filter(n=>n.kind!=="场").map(n=><option key={n.key} value={n.key}>{n.title}{n.state==="已锁定"?"（已锁定）":""}</option>)}</optgroup>
         <optgroup label="设定文件">{catalog.settings.map(f=><option key={f}>{f}</option>)}</optgroup></select></label>
         {target.startsWith("章")&&<label>章纲字段<select value={field} onChange={e=>setField(e.target.value)}>{chapterFields.map(k=><option key={k}>{k}</option>)}</select></label>}</>}
       {about&&<><label>追问 {about}<textarea id="room-question" value={question} onChange={e=>setQuestion(e.target.value)}/></label><button onClick={()=>{setAbout("");setQuestion("");}}>取消追问</button></>}
@@ -91,7 +95,7 @@ function OpenRoom({book,view,catalog,defaults,codexModel,saved}:OpenProps){
       <ContextPreview key={preview.id} view={preview} busy={job.busy} fixedMaterials send={send} close={()=>setPreview(null)} sendLabel={preview.models.length>1?"确认发送，分别生成两组":"确认发送并生成"} closeLabel="返回构思室"/></>}
   </div>;
 }
-export function IdeationRoom({book,title,catalog,initialList,initialNode,active,defaults,codexModel}:Props){
+export function IdeationRoom({book,checklist,title,catalog,initialList,initialNode,active,defaults,codexModel}:Props){
   const [list,setList]=useState(initialList),[view,setView]=useState(active),job=useModelTask();
   const [node,setNode]=useState(catalog.nodes.find(n=>n.key===initialNode)?.key??catalog.nodes.find(n=>n.kind==="卷")?.key??"全书0");
   const [name,setName]=useState(""),[dir,setDir]=useState(""),[limit,setLimit]=useState(""),[archive,setArchive]=useState(false),[assessment,setAssessment]=useState(false);
@@ -107,11 +111,11 @@ export function IdeationRoom({book,title,catalog,initialList,initialNode,active,
       {list.length===0?<p className="muted">尚无会话。</p>:list.map(row=><button className="node-select" aria-current={view?.file===row.file?"true":undefined} key={row.file}
         disabled={job.busy} onClick={()=>void job.work(async()=>update(await writing({book,file:row.file,action:"roomOpen"})))}><strong>{row.标题}</strong><small>{row.状态} · {row.节点名称}</small></button>)}</aside>
       <div>{job.message&&<p className="notice" role="alert">{job.message}</p>}
-      {view?<OpenRoom key={view.file} book={book} catalog={catalog} defaults={defaults} codexModel={codexModel} view={view} saved={update}/>:
+      {view?<OpenRoom checklist={checklist} key={view.file} book={book} catalog={catalog} defaults={defaults} codexModel={codexModel} view={view} saved={update}/>:
         <form className="panel stack" onSubmit={e=>{e.preventDefault();void job.work(async()=>update(await writing({book,action:"roomCreate",input:{标题:name,节点:node,方向:dir,约束:limit,参考存档:archive,类别:assessment?"结构评估":"构思"}})));}}>
           <h2>新建构思会话</h2><label>会话标题<input required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label>
           <label>选定节点<select value={node} onChange={e=>{setNode(e.target.value);setAssessment(false);}}>{catalog.nodes.map(n=><option value={n.key} key={n.key}>{n.kind} · {n.title}</option>)}</select></label>
-          <label>方向或评估重点<textarea required value={dir} onChange={e=>setDir(e.target.value)} placeholder="例如：卷末勘误时，谁会最先忘记许砚？"/></label>
+          <label>方向或评估重点<textarea required value={dir} onChange={e=>setDir(e.target.value)} placeholder="例如：卷末的转折中，谁会第一个改变立场？"/></label>
           <label>约束<textarea value={limit} onChange={e=>setLimit(e.target.value)}/></label>
           <label className="check-row"><input type="checkbox" checked={archive} onChange={e=>setArchive(e.target.checked)}/>参考存档</label>
           {["卷","部"].includes(catalog.nodes.find(n=>n.key===node)?.kind??"")&&<label className="check-row"><input type="checkbox" checked={assessment} onChange={e=>setAssessment(e.target.checked)}/>本次只做结构评估</label>}

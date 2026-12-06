@@ -5,6 +5,7 @@ import { messagesApi } from "./api.ts";
 import { emptyMeta, ModelError, usage, type Channel, type ChannelId, type Effort } from "./types.ts";
 import { StoreError } from "../store/paths.mjs";
 import { payload, type Block } from "../context/payload.ts";
+import { contextPath } from "../context/scope.ts";
 import { saveLog, type CallLog } from "./logs.ts";
 import { effortPurpose, purposeDefaults } from "./channel-info.ts";
 
@@ -29,6 +30,7 @@ interface Job {
   book: string; purpose: string; channel: ChannelId; model: string; isolationNotes?:string[]; timeoutMs: number; blocks: Block[]; effort?: Effort;
 }
 export async function loggedCall(job: Job, signal?: AbortSignal, adapter = channels[job.channel]) {
+  for (const b of job.blocks) for (const file of b.sources) contextPath(job.book,file);
   const { system, input, parts } = payload(job.blocks);
   if (!system || !input) throw new StoreError("请保留系统指令和至少一块发送资料。");
   const { book, purpose, channel, model } = job;

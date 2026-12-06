@@ -12,7 +12,7 @@ import { PlannedClues,type ClueCard } from "./planned-clues";
 import { temporaryClueId,type PlannedClue } from "../lib/foreshadow";
 
 export type OutlineView=Awaited<ReturnType<typeof openOutline>>;
-type Props={book:string;view:OutlineView;node:OutlineNode;defaults:ModelDefaults;codexModel:string;saved:(view:OutlineView)=>void};
+type Props={workshop?:string;book:string;view:OutlineView;node:OutlineNode;defaults:ModelDefaults;codexModel:string;saved:(view:OutlineView)=>void};
 type Card=Proposal & {accepted:boolean;opinion:string;source:string};
 type Confirmation=Awaited<ReturnType<typeof reviewExpansion>>;
 function defaultsFor(view:OutlineView,n:OutlineNode){
@@ -37,7 +37,7 @@ function Checks({node,view,cards,clues}:{node:OutlineNode;view:OutlineView;cards
     <div><strong>本卷计划回收的伏笔（含新提案）</strong>{report.recovery.map(r=><p key={r.id}>{r.id} · 第 {r.chapter} 章 · {r.placed?"已安排回收":"缺少回收落点"}</p>)}{!report.recovery.length&&<p>本卷尚无指定回收章的伏笔。</p>}</div>
     <div><strong>连续轻重</strong><p>{report.rhythm.join("；")||"没有连续三章同为一种轻重。"}</p></div></section>;
 }
-function Version({book,view,node,scope,defaults,codexModel,saved,label}:{scope:Scope;label:string}&Props){
+function Version({book,view,node,scope,defaults,codexModel,saved,label,workshop}:{scope:Scope;label:string}&Props){
   const choice=useModelChoices(),job=useModelTask();
   const [preview,setPreview]=useState<Preview|null>(null),[batch,setBatch]=useState(""),[origin,setOrigin]=useState("");
   const [cards,setCards]=useState<Card[]>([]),[raw,setRaw]=useState(""),[note,setNote]=useState(""),[revise,setRevise]=useState(false);
@@ -57,7 +57,7 @@ function Version({book,view,node,scope,defaults,codexModel,saved,label}:{scope:S
   function update(i:number,patch:Partial<Card>){setReview(null);setCards(cs=>cs.map((c,j)=>i===j?{...c,accepted:false,...patch}:c));}
   function prepare(rework:boolean){void job.work(async()=>{
     const items=cards.filter(c=>c.opinion.trim()).map(c=>({proposal:c,opinion:c.opinion}));
-    const v=await writing({action:"expandPreview",book,snapshot:view.id,key:node.key,channel:choice.channel,model:choice.model,effort:choice.effort,scope,
+    const v=await writing({action:"expandPreview",book,workshop,snapshot:view.id,key:node.key,channel:choice.channel,model:choice.model,effort:choice.effort,scope,
       revise:rework?{id:batch,items,clues:clues.map(c=>c.clue),reserved}:undefined});
     setPreview(v);setRevise(rework);setReview(null);
   });}

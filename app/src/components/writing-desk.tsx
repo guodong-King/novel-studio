@@ -23,6 +23,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
   const [reopen,setReopen]=useState(false),[changes,setChanges]=useState<ChangeSet|null>(null);
   const [report,setReport]=useState<Report|null>(null);
+  const [excerpt,setExcerpt]=useState(""),[focus,setFocus]=useState("");
   const [jump,setJump]=useState<AnnotationJump|null>(null);
   const available=effortOptions((channel||preferred) as ChannelId,model || codexModel);
   const [scene,setScene]=useState(initial), [beat,setBeat]=useState(initial?.beat ?? "");
@@ -57,6 +58,11 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const here=chapters.find(c=>c.chapter===chapter);
   const pending=[...(here?.missing??[]),...(here?.scenes??[]).filter(s=>(s.id===scene?.id?scene.status:s.status)!=="已通过").map(s=>s.id)];
   const post=(purpose:string)=>"/books/"+book+"/post?purpose="+encodeURIComponent(purpose)+"&chapter="+chapter+"&scene="+encodeURIComponent(scene?.id??"");
+  function captureExcerpt(e:React.SyntheticEvent<HTMLDivElement>){
+    if(scene?.status!=="已通过"||reopen)return;
+    const selected=window.getSelection();
+    if(selected?.rangeCount && e.currentTarget.contains(selected.getRangeAt(0).commonAncestorContainer))setExcerpt(selected.toString().trim());
+  }
   function persistBeat(confirm=false) {
     if (!scene) return;
     void job.work(async()=>{
@@ -129,7 +135,10 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
           })}>采用这些节拍</button></>}</section>}
     </section><section className="panel stack"><h2>正文</h2>
       {scene ? <><p className="muted">当前正文 · {countBodyWords(scene.body)} 字</p>{scene.status==="已通过"&&!reopen && <button onClick={()=>{setReopen(true);job.setMessage("已开放审改；实际修改正文时将回到待审。");}}>继续修改</button>}
-        <AnnotatedBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} notes={editable?located:[]} persist={persistAnnotation} jump={jump}/>
+        <div onMouseUp={captureExcerpt} onKeyUp={captureExcerpt}><AnnotatedBody key={scene.id+scene.body} body={scene.body} enabled={editable} busy={job.busy} notes={editable?located:[]} persist={persistAnnotation} jump={jump}/></div>
+        {scene.status==="已通过"&&!reopen&&<fieldset className="stack"><legend>收入本书范文库</legend><p>在上方正文中选取想保留的一段。</p>
+          {excerpt&&<blockquote className="prose-text">{excerpt}</blockquote>}<label>风格侧重（可选）<input value={focus} onChange={e=>setFocus(e.target.value)}/></label>
+          <button disabled={job.busy||!excerpt} onClick={()=>void job.work(async()=>{await act({action:"collectExcerpt",sceneId:scene.id,excerpt,focus});setExcerpt("");job.setMessage("选段已收入本书范文库。");})}>把选中段落加入范文库</button></fieldset>}
         {changes && <ChangeList key={changes.id} proposal={changes} busy={job.busy} apply={decisions=>void job.work(async()=>{
           const r=await act({action:"applyChanges",id:changes.id,sceneId:scene.id,...decisions});setChanges(null);await refreshScene();router.refresh();job.setMessage(r.message);
         })}/>}

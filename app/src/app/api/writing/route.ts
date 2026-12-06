@@ -6,7 +6,7 @@ import { block, connectionBlocks } from "../../../lib/context/payload";
 import { cancelJob, exclusive, runJob } from "../../../lib/model";
 import { accountAction } from "../../../lib/model/codex-account";
 import { randomUUID } from "node:crypto";
-import { getScene, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
+import { getScene, collectExcerpt, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
 import { prepare, sendPreview, applyDecisions } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
 import { preparePost,sendPost,checkPost,commitPost,previewAnnotation } from "../../../lib/postwrite/workflow";
@@ -22,7 +22,8 @@ import type { Scope,Proposal,State } from "../../../lib/outline/fields";
 import { impactDefaults,startImpact,previewImpact,generateImpact,commitImpact } from "../../../lib/impact/workflow";
 import type { Decision as ImpactDecision } from "../../../lib/impact/types";
 import { outstandingReveal,syncRevealed } from "../../../lib/impact/records";
-import { createRoom,previewRoom,generateRoom,reviewRoom,commitRoom } from "../../../lib/ideation/workflow";
+import { saveCheck,stepAction } from "../../../lib/workshop/progress";
+import { ownDirection,createRoom,previewRoom,generateRoom,reviewRoom,commitRoom } from "../../../lib/ideation/workflow";
 import { decide,openSession,sessionList,type NewSession,type Decision } from "../../../lib/ideation/sessions";
 import type { RunInput } from "../../../lib/ideation/context";
 
@@ -96,6 +97,10 @@ async function action(req: Request) {
     }
     case "impactSend":return generateImpact(book,inputText(b.id),jobId(),req.signal);
     case "impactCommit":return commitImpact(book,inputText(b.id),inputText(b.reason),b.choices as ImpactDecision[]);
+    case "workshopStep":return stepAction(book,positive(b.step),b.op as Parameters<typeof stepAction>[2],inputText(b.file,""),inputText(b.version,""));
+    case "workshopCheck":return saveCheck(book,inputText(b.file),inputText(b.version),b.input as Parameters<typeof saveCheck>[3]);
+    case "ownDirection":return ownDirection(book,inputText(b.file),inputText(b.version),inputText(b.text));
+    case "collectExcerpt":await collectExcerpt(book,inputText(b.sceneId),inputText(b.excerpt),inputText(b.focus,""));return {};
     case "roomList": return sessionList(book);
     case "roomCreate":return createRoom(book,b.input as NewSession);
     case "roomOpen":{const {file,session}=await openSession(book,inputText(b.file));return {file,session};}
@@ -114,7 +119,7 @@ async function action(req: Request) {
       return openOutline(book);
     }
     case "expandPreview":return previewExpansion(book,inputText(b.snapshot),inputText(b.key),b.scope as Scope,subscriptionChoice(b.channel),
-      {model:inputText(b.model,""),effort:inputText(b.effort,"")},b.revise as Parameters<typeof previewExpansion>[6]);
+      {model:inputText(b.model,""),effort:inputText(b.effort,"")},b.revise as Parameters<typeof previewExpansion>[6],inputText(b.workshop,""));
     case "expandSend":return generateExpansion(book,inputText(b.id),jobId(),req.signal);
     case "expandReview":return reviewExpansion(book,inputText(b.id),b.rows as Proposal[],b.state as State,b.clues);
     case "expandCommit":await commitExpansion(book,inputText(b.token));return openOutline(book);

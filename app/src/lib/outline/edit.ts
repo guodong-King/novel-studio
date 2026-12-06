@@ -154,7 +154,8 @@ export function saveUpper(d:Draft,parent:OutlineNode,upper:UpperPlan,state:State
   if(/^\s*---\s*\r?\n/.test(upper.大纲))fail("只填写大纲正文，状态和归属请用单独的控件修改。");
   const prefix=original.slice(0,original.length-rest.length);
   if(existing && existing.file!==file)d.set(existing.file,null);
-  d.set(file,(prefix||"---\n状态: "+state+"\n---\n\n")+upper.大纲);
+  const next=(prefix||"---\n状态: "+state+"\n---\n\n")+upper.大纲;
+  d.set(file,prefix && front(original).meta.状态!==state?headerField(next,"状态",state):next);
   if(part){
     if(!collectParts)assignParts(d,[upper]);
     return;

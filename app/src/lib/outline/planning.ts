@@ -6,9 +6,11 @@ import { checkClueBasis,checkClueRefs,parseNewClues,resolveNewClues } from "./ne
 import { checkedYaml } from "../store/library.ts";
 import { readText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
+import { openSession } from "../ideation/sessions.ts";
 import { materialFiles } from "../context/materials.ts";
 import { scopedReader, fillTemplate } from "../context/index.ts";
-import { block } from "../context/payload.ts";
+import { scopedBlock,inBookContext } from "../context/scope.ts";
+import type { block } from "../context/payload.ts";
 import { loggedCall, exclusive } from "../model/index.ts";
 import { readSettings, resolveModel } from "../model/settings.ts";
 import { writingAccount } from "../model/codex-account.ts";
@@ -30,10 +32,10 @@ function cache<T>(name:string){
   };
 }
 const snapshots=cache<Snapshot>("大纲页面");
-export async function openOutline(book:string){
+export const openOutline=inBookContext(async function(book:string){
   const s=await loadOutline(book);
   return {id:snapshots.add(s),tree:s.tree,ledger:s.ledger,ownership:s.ownership};
-}
+});
 export function snapshotFor(book:string,id:string){
   const s=snapshots.get(id);if(s.book!==book)fail("请选择本作品的大纲。");return s;
 }
@@ -90,6 +92,7 @@ type Setup={s:Snapshot;parent:OutlineNode;scope:Scope;allowed:number[];model:Ret
   blocks:ReturnType<typeof block>[];purpose:string;home:string;reviseNumbers?:number[];generated?:Proposal[];priorClues:PlannedClue[];reserved:string[];original?:string;sent:boolean};
 const sessions=cache<Setup>("展开提案");
 async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choices:{model?:string;effort?:string}={},revision?:Revision){
+  const block=scopedBlock(s.book);
   const parent=lookup(s,key),chapter=parent.kind==="卷";
   if(!["全书","部","卷"].includes(parent.kind))fail("请从全书、部或卷展开。");
   const purpose=chapter?"展开章纲":"展开部卷",io=scopedReader(s.book);
@@ -131,11 +134,16 @@ async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choi
   blocks.push(block(blocks.length+1,"本次规划范围和要求",[],request));
   return {s,parent,scope,allowed,model,blocks,purpose,home:settings.Codex专用目录,reviseNumbers,priorClues,reserved,original:revision?.id,generated:undefined as Proposal[]|undefined,sent:false};
 }
-export async function previewExpansion(book:string,snapshot:string,key:string,scope:Scope,channel?:ChannelId,choices={},revision?:Revision){
+export const previewExpansion=inBookContext(async function (book:string,snapshot:string,key:string,scope:Scope,channel?:ChannelId,choices:{model?:string;effort?:string}={},revision?:Revision,workshop?:string){
   const setup=await prepare(snapshotFor(book,snapshot),key,scope,channel,choices,revision);
+  if(workshop){
+    const {path,session}=await openSession(book,workshop);
+    if(session.工坊?.步骤!==9)fail("请从第九步会话进入大纲树。");
+    if(session.工坊.结论)setup.blocks.push(scopedBlock(book)(setup.blocks.length+1,"设定工坊已确认的展开要点",[path],session.工坊.结论));
+  }
   const notice=setup.model.channel==="codex"?(await writingAccount(setup.home)).notice:"";
   return {id:sessions.add(setup),blocks:setup.blocks,...setup.model,notice};
-}
+});
 function session(book:string,id:string){const v=sessions.get(id);if(v.s.book!==book)fail("这不是本作品的提案。");return v;}
 export function generateExpansion(book:string,id:string,job:string,signal?:AbortSignal) {
   return exclusive(job,async signal=>{

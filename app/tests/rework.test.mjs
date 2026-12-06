@@ -66,7 +66,7 @@ test("接受一处、再改两处、不改一处：在新稿上定位，一次�
 
   const blocks=await assembleContext(book,req);
   for(const note of current.annotations){
-    assert.ok(blocks[9].text.includes("意见：\n"+note.opinion+"\n未采纳的提议（作者已否决这种改法，不要再给出相同或相近的修改）：\n"+note.rejectedProposal));
+    assert.ok(blocks.at(-1).text.includes("意见：\n"+note.opinion+"\n未采纳的提议（作者已否决这种改法，不要再给出相同或相近的修改）：\n"+note.rejectedProposal));
   }
   await saveAnnotation(book,id,{kind:"edit",id:1,opinion:"再补一点停顿。"},updated);
   assert.equal(parseFeedback((await base()).feedback).current.annotations[0].rejectedProposal,items[1].revised);

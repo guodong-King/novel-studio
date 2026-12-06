@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { WorkshopDraft } from "./workshop-draft";
 import { diffLines } from "diff";
 import { previewDocument } from "../lib/preview";
 import { cardKey,type Basis,type Round,type Session } from "../lib/ideation/types";
@@ -35,12 +36,12 @@ export function IdeationRound({r,i,s,checked,toggle,ask,follow,review,locked,bus
       <button disabled={busy} onClick={()=>follow(w.追问)}>从这条问题开一个新会话</button></section>)}
     {target&&replacement&&<section className={(locked?"locked-proposal ":"")+"preview-block stack"}><h3>收敛提案 · {target.文件} {target.字段}</h3>
       {locked&&<p>目标已锁定，不能接受。请手动解锁后重新收敛。</p>}
-      <label>原文<pre className="source">{replacement.原文||"（原来为空）"}</pre></label>
-      <label>新文<textarea rows={5} value={target.已写入?replacement.新文:edit} readOnly={closed||locked||target.已写入||busy} onChange={e=>setEdit(e.target.value)}/></label>
+      {s.工坊?<WorkshopDraft source={replacement.新文} disabled={!!(closed||locked||target.已写入||busy)} change={setEdit}/>:<><label>原文<pre className="source">{replacement.原文||"（原来为空）"}</pre></label>
+      <label>新文<textarea rows={5} value={target.已写入?replacement.新文:edit} readOnly={closed||locked||target.已写入||busy} onChange={e=>setEdit(e.target.value)}/></label></>}
       <Evidence data={replacement}/>
       {target.已写入?<strong>作者已确认写入</strong>:!closed&&<button disabled={locked||busy} onClick={()=>review(i,edit)}>核对写入差异</button>}
     </section>}
-    <details><summary>查看模型原文</summary><pre className="source">{r.原文}</pre></details>
+    <details><summary>{r.通道==="作者自拟"?"查看自己的原稿":"查看模型原文"}</summary><pre className="source">{r.原文}</pre></details>
     {r.调用记录&&<a href={"logs?log="+encodeURIComponent(r.调用记录)}>查看本轮调用日志</a>}
     {!closed&&r.工具!=="收敛"&&<button disabled={busy} onClick={()=>ask(String(i+1))}>追问这一轮</button>}
   </article>;

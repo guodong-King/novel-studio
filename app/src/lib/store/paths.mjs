@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lstat, realpath } from "node:fs/promises";
@@ -59,10 +60,23 @@ export async function checkedPath(base, relative) {
   return current;
 }
 
+// 将本次组装的作品范围传到所有底层文件读取，包括搜索、大纲快照和嵌套并行读取。
+/** @type {AsyncLocalStorage<string>} */
+const contextRoot = new AsyncLocalStorage();
+/** @template T @param {string} root @param {()=>T} work */
+export function withStudioReadScope(root,work) {
+  const outer=contextRoot.getStore();
+  if(outer && outer!==root)throw new StoreError("组装上下文时不能切换到其他作品。");
+  return contextRoot.run(root,work);
+}
+
 /** @param {string} relative @param {boolean} [writing] */
 export async function studioPath(relative, writing = false) {
   const parts = partsOf(relative);
   if (writing && !parts.length) throw new StoreError("请指定要保存的文件名。");
+  const scope=contextRoot.getStore(),canonical=parts.join("/");
+  if(scope && canonical!==scope && !canonical.startsWith(scope+"/") && !canonical.startsWith("_shared/"))
+    throw new StoreError("上下文不能读取其他作品或工作区资料。");
   const studio = getPaths().studio;
   const target = await checkedPath(studio, relative);
   if (writing && parts[0]?.toLowerCase() === "books" && parts[2]) {

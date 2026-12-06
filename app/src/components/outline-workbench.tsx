@@ -18,10 +18,10 @@ function Branch({n,active,select}:{n:OutlineNode;active:string;select:(k:string)
       {!!n.due.length&&<span className="overdue">到期未收 · {n.due.join("、")}</span>}</button></div>
     {open&&!!n.children.length&&<ul>{n.children.map(c=><Branch key={c.key} n={c} active={active} select={select}/>)}</ul>}</li>;
 }
-type Props={book:string;title:string;initial:OutlineView;defaults:ModelDefaults;codexModel:string};
+type Props={workshop?:string;initialNode?:string;book:string;title:string;initial:OutlineView;defaults:ModelDefaults;codexModel:string};
 const operationNames={add:"新增子节点",insert:"在本章前插章",up:"上移",down:"下移",split:"拆分本章",merge:"合并后一章",delete:"删除节点"};
 type Op=keyof typeof operationNames;
-function Details({book,view,n,saved,defaults,codexModel}:{book:string;view:OutlineView;n:OutlineNode;saved:(v:OutlineView)=>void;defaults:ModelDefaults;codexModel:string}){
+function Details({book,view,n,saved,defaults,codexModel,workshop}:{workshop?:string;book:string;view:OutlineView;n:OutlineNode;saved:(v:OutlineView)=>void;defaults:ModelDefaults;codexModel:string}){
   const job=useModelTask(),[edit,setEdit]=useState(false),[expanding,setExpanding]=useState(false),[history,setHistory]=useState(false);
   const [body,setBody]=useState(n.body),[plan,setPlan]=useState(n.plan),[state,setState]=useState<State>(n.state),[reason,setReason]=useState("");
   const [remarks,setRemarks]=useState(n.remarks??"");
@@ -41,7 +41,7 @@ function Details({book,view,n,saved,defaults,codexModel}:{book:string;view:Outli
       {(n.kind==="章"||n.kind==="场")&&<a className="button" href={dest}>去写作台</a>}
       <a className="button" href={"/books/"+book+"/ideation?node="+encodeURIComponent(n.key)}>打开构思室</a>
     </div>
-    {expanding?<OutlineExpansion book={book} view={view} node={n} defaults={defaults} codexModel={codexModel} saved={saved}/>:
+    {expanding?<OutlineExpansion workshop={workshop} book={book} view={view} node={n} defaults={defaults} codexModel={codexModel} saved={saved}/>:
       <><section className="stack"><div className="actions">{!locked&&<button onClick={()=>{setEdit(!edit);setBody(n.body);setPlan(n.plan);setRemarks(n.remarks??"");}}>{edit?"放弃本次编辑":doc?"编辑大纲":n.kind==="章"?"编辑章纲":"编辑节拍"}</button>}
         {doc&&<button onClick={()=>setHistory(!history)}>历史版本</button>}{locked&&<strong>已锁定，只读</strong>}</div>
         {history&&<HistoryPanel url={"/api/outline-history?"+new URLSearchParams({book,snapshot:view.id,key:n.key})} readOnly={locked} dirty={edit}
@@ -73,13 +73,13 @@ function Details({book,view,n,saved,defaults,codexModel}:{book:string;view:Outli
       </>}
   </section>;
 }
-export function OutlineWorkbench({book,title,initial,defaults,codexModel}:Props){
-  const [view,setView]=useState(initial),[selected,setSelected]=useState(initial.tree.key),[notice,setNotice]=useState("");
+export function OutlineWorkbench({book,title,initial,initialNode,workshop,defaults,codexModel}:Props){
+  const [view,setView]=useState(initial),[selected,setSelected]=useState(flatten(initial.tree).find(n=>n.key===initialNode)?.key??initial.tree.key),[notice,setNotice]=useState("");
   const n=flatten(view.tree).find(c=>c.key===selected)??view.tree;
   function saved(next:OutlineView){setView(next);setNotice("已保存，树和伏笔计划已更新。");}
   return <main className="document-page"><div className="shelf-heading"><div><h1>大纲</h1><p>《{title}》</p></div></div>
     {notice&&<p role="status" className="hint">{notice}</p>}
     <div className="outline-layout"><aside className="panel outline-nav"><h2>大纲树</h2><ul><Branch n={view.tree} active={n.key}
       select={k=>{setSelected(k);setNotice("");}}/></ul></aside>
-      <Details key={view.id+n.key} book={book} view={view} n={n} defaults={defaults} codexModel={codexModel} saved={saved}/></div></main>;
+      <Details workshop={workshop} key={view.id+n.key} book={book} view={view} n={n} defaults={defaults} codexModel={codexModel} saved={saved}/></div></main>;
 }

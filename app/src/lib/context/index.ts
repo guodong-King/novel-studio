@@ -6,7 +6,8 @@ import { truthPolicy, mysteryRows, hiddenLayers, truthPhrases, findLeaks, isolat
 import { materialFiles, outlineFiles } from "./materials.ts";
 import { partsOf, StoreError } from "../store/paths.mjs";
 import { positive, sceneNumber, sceneParts } from "../desk/format.ts";
-import { block, type Block, type Purpose } from "./payload.ts";
+import { scopedBlock, contextPath, inBookContext } from "../context/scope.ts";
+import { type Block, type Purpose } from "./payload.ts";
 
 import { findSceneFile } from "../desk/scene-file.ts";
 import { requireReview, reviewBase, type ReviewBase } from "../desk/review.ts";
@@ -17,11 +18,10 @@ export interface ContextRequest {
 }
 type Reader = { readText: typeof readText; listDir: typeof listDir };
 export function scopedReader(id: string, io: Reader = { readText, listDir }) {
-  const root = bookRoot(id);
   function allowed(file: string) {
     const parts = partsOf(file);
-    if (parts.join("/") !== file || !(file.startsWith(root + "/") || file.startsWith("_shared/")) ||
-        parts.some(p => p === "归档" || p === "构思")) throw new StoreError("只能读取共享资料和当前作品的写作资料。");
+    contextPath(id,file);
+    if (parts.some(p => p === "归档" || p === "构思")) throw new StoreError("只能读取共享资料和当前作品的写作资料。");
     return file;
   }
   return { read: (f: string) => io.readText(allowed(f)), list: (f: string) => io.listDir(allowed(f)) };
@@ -41,7 +41,8 @@ function firstSections(text: string) {
 export async function assembleContext(id: string, req: ContextRequest, io?: Reader): Promise<Block[]> {
   return (await assemblePackage(id,req,io)).blocks;
 }
-export async function assemblePackage(id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[];isolation?:Isolation;truthGuard?:{current:unknown;table:string|null}}> {
+export const assemblePackage=inBookContext(async function (id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[];isolation?:Isolation;truthGuard?:{current:unknown;table:string|null}}> {
+  const block=scopedBlock(id);
   const reader = scopedReader(id, io);
   const { read, list } = reader;
   const root = bookRoot(id) + "/";
@@ -178,5 +179,5 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
   blocks.push(block(blocks.length+1, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
     instruction + (req.options?.extra ? "\n" + req.options.extra : "")));
   return finish();
-}
+});
 

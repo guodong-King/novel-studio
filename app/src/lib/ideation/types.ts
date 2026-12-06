@@ -1,3 +1,4 @@
+import type { WorkshopNotes } from "../workshop/steps.ts";
 export const tools = ["方案生成","人物推演","反套路检查","结构评估","收敛"] as const;
 export type Tool = typeof tools[number];
 export type Basis = {设定依据:string;伏笔依据:string[];建议新增设定:string};
@@ -12,6 +13,7 @@ export type Round = {
   本轮方向?:string;本轮约束?:string;调用记录?:string;追问?:string;追问对象?:string;人物?:string[];计算报告?:string;目标?:Proposal;
 };
 export type Session = {
+  工坊?:WorkshopNotes;
   标题:string;日期:string;节点:string;节点名称:string;方向:string;约束:string;参考存档:boolean;
   状态:"进行中"|"已结束";类别:"构思"|"结构评估";版本:string;
   轮次:Round[];选中:string[];组合说明:string;否决:string[];作者记录:string[];

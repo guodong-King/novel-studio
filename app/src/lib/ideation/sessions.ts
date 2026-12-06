@@ -60,16 +60,16 @@ export async function persist(open:OpenSession,extra:BatchEntry[]=[]):Promise<Se
   return {file:open.file,session,...result};
 }
 export type NewSession=Pick<Session,"标题"|"节点"|"方向"|"约束"|"参考存档"|"类别">;
-export async function newSession(book:string,input:NewSession,nodeTitle:string):Promise<SessionView>{
+export async function newSession(book:string,input:NewSession,nodeTitle:string,workshop?:{notes:NonNullable<Session["工坊"]>;extra:(file:string)=>BatchEntry[]}):Promise<SessionView>{
   const title=input.标题?.trim();
   if(!title || title.length>80 || /[\\/:*?"<>|\x00-\x1f]/.test(title))throw new StoreError("请填写不超过 80 字的标题，不使用文件名中的特殊符号。");
   if(!nodeTitle || !input.方向?.trim())throw new StoreError("请选择节点并填写构思方向或评估重点。");
   const date=localDay(),base=date+"_"+title;
   let file=base+".md";
   for(let i=2;await optionalText(pathFor(book,file))!==null;i++)file=base+"（"+i+"）.md";
-  const session:Session={标题:title,日期:date,节点:input.节点,节点名称:nodeTitle,方向:input.方向.trim(),约束:input.约束??"",参考存档:input.参考存档===true,
+  const session:Session={...(workshop?{工坊:workshop.notes}:{}),标题:title,日期:date,节点:input.节点,节点名称:nodeTitle,方向:input.方向.trim(),约束:input.约束??"",参考存档:input.参考存档===true,
     类别:input.类别==="结构评估"?"结构评估":"构思",状态:"进行中",版本:randomUUID(),轮次:[],选中:[],否决:[],组合说明:"",作者记录:[]};
-  await writeBatch([{file:pathFor(book,file),before:null,after:renderSession(session)}]);
+  await writeBatch([...(workshop?.extra(file)??[]),{file:pathFor(book,file),before:null,after:renderSession(session)}]);
   return {file,session};
 }
 export type Decision={op:"保存方向"|"选择"|"否决"|"结束";方向?:string;约束?:string;参考存档?:boolean;keys?:string[];note?:string};
