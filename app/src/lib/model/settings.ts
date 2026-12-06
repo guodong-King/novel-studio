@@ -3,7 +3,7 @@ import { readText, writeText } from "../store/index.ts";
 import { checkedYaml } from "../store/library.ts";
 import { hasCode, StoreError } from "../store/paths.mjs";
 import { channelNames, type ChannelId, type Effort } from "./types.ts";
-import { codexTestModel, codexWritingModel, purposeDefaults, effortPurpose, effortOptions, type EffortSettings } from "./channel-info.ts";
+import { reviewMethods, type ReviewMethod, codexTestModel, codexWritingModel, purposeDefaults, effortPurpose, effortOptions, type EffortSettings } from "./channel-info.ts";
 import { defaultWritingHome, writingHomePath } from "../store/codex-home.ts";
 
 import { defaultPolicy, modes, shares, type Policy, type Mode } from "../context/budget.ts";
@@ -23,6 +23,7 @@ function validatePolicy(value:Policy){
   return value;
 }
 export interface Settings {
+  审校方式:Record<"按章审校"|"全局巡检",ReviewMethod>;
   检索设置:Policy;盲评切换日期?:string;
   通道: typeof channelNames[ChannelId]; 正文模型: string; 节拍模型: string; 抽取模型: string; Codex抽取型号:string;
   用途型号:Record<"claude"|"codex",{规则回写:string;按章审校:string}>;
@@ -30,6 +31,7 @@ export interface Settings {
   上下文窗口: Record<string, number>; 生成超时秒: number; 测试超时秒: number;
 }
 export const defaults: Settings = {
+  审校方式:{按章审校:"交叉",全局巡检:"双审"},
   检索设置: defaultPolicy,
   通道: "Claude 订阅", 正文模型: "opus", 节拍模型: "opus", 抽取模型: "sonnet", Codex抽取型号:codexTestModel,
   用途型号:{claude:{规则回写:"",按章审校:""},codex:{规则回写:"",按章审校:""}},
@@ -41,6 +43,8 @@ function validModel(m: unknown) { return typeof m === "string" && /^[a-zA-Z0-9][
 export function validateSettings(data: Settings): Settings {
   if (!data || !Object.values(channelNames).includes(data.通道)) throw new StoreError("请重新选择模型通道。");
   if (![data.正文模型, data.节拍模型, data.抽取模型,data.Codex型号,data.Codex抽取型号].every(validModel)) throw new StoreError("请填写有效的型号名称。");
+  const methods={...defaults.审校方式,...data.审校方式};
+  if(!Object.values(methods).every(v=>reviewMethods.includes(v)))throw new StoreError("审校方式请选择同通道、交叉或双审。");
   const purposeModels=structuredClone(defaults.用途型号);
   for(const ch of ["claude","codex"] as const)for(const purpose of ["规则回写","按章审校"] as const){
     const value=data.用途型号?.[ch]?.[purpose]??"";
@@ -64,7 +68,7 @@ export function validateSettings(data: Settings): Settings {
   const { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex超时秒 } = data;
   const directory = data.Codex专用目录 ?? defaultWritingHome();
   if (typeof directory !== "string") throw new StoreError("写作专用目录应为文件夹的完整路径。");
-  return { ...(data.盲评切换日期?{盲评切换日期:data.盲评切换日期}:{}),检索设置:validatePolicy(data.检索设置??defaultPolicy), 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex抽取型号:data.Codex抽取型号, 用途型号:purposeModels, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
+  return { 审校方式:methods,...(data.盲评切换日期?{盲评切换日期:data.盲评切换日期}:{}),检索设置:validatePolicy(data.检索设置??defaultPolicy), 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex抽取型号:data.Codex抽取型号, 用途型号:purposeModels, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
 }
 export async function readSettings() {
   let source;

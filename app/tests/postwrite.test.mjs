@@ -160,6 +160,7 @@ test("规则改范围单条重新预览与发送；确认前不写，确认后�
   assert.equal((await listHistory(sharedRules)).length,1);assert.equal((await readText(prefix+"/风格/风格画像.md")).split("\n")[0],"书中原句。");
 });
 test("抽取与章审校确认流程使用固定输出，不自动入账；先前定稿变化时整章不写",async(t)=>{
+  t.mock.method(channels.codex,"status",async()=>({loggedIn:false,label:"未登录"}));
   let raw=memRaw;t.mock.method(channels.claude,"call",async c=>({text:raw,usage:usage(c,raw),meta:emptyMeta()}));
   const p=await preparePost(book,req("记忆抽取"),"claude");const sent=await sendPost(book,p.id,p.blocks.map(b=>b.number),randomUUID());
   const d=checkPost(book,p.id,{items:sent.result.items,accepted:[0]});assert.deepEqual((await readLedgers(book)).场景摘要,[]);await commitPost(book,p.id,d.token);

@@ -9,7 +9,7 @@ import { StoreError } from "../store/paths.mjs";
 import { differences } from "./plan.ts";
 
 type Fields=Record<string,string>;
-type Input={book:string;purpose:string;meta:Record<string,unknown>;blocks:Block[];fields:readonly string[];
+type Input={advisory?:string;book:string;purpose:string;meta:Record<string,unknown>;blocks:Block[];fields:readonly string[];
   changes:(fields:Fields,reject:boolean)=>BatchEntry[];verify?:()=>Promise<void>};
 type Session={input:Input;time:number;model:ReturnType<typeof resolveModel>;home:string;generated:boolean;plan?:{token:string;files:BatchEntry[]}};
 const state=globalThis as typeof globalThis & {fieldProposals?:Record<string,Map<string,Session>>};
@@ -30,13 +30,14 @@ export function fieldProposals(group:string){
     const id=randomUUID();sessions.set(id,{input,time:Date.now(),model,home:settings.Codex专用目录,generated:false});
     return {id,blocks:input.blocks,...model,notice};
   }
-  function generate(book:string,id:string,job:string,signal?:AbortSignal){
+  function generate(book:string,id:string,job:string,signal?:AbortSignal,skipPatrol=false){
     return exclusive(job,async stop=>{
       const p=session(book,id);
       if(p.generated)throw new StoreError("这份草稿已生成，请查看提案。");
       if(p.model.channel==="codex" && p.home!==(await readSettings()).Codex专用目录)throw new StoreError("写作专用目录已更改，请重新预览。");
+      if(p.input.advisory && !skipPatrol)throw new StoreError("请先跑全局巡检，或明确确认跳过本次巡检。");
       const {purpose,blocks,fields}=p.input;
-      const {text}=await loggedCall({book,purpose,...p.model,blocks},stop);
+      const {text}=await loggedCall({book,purpose,...p.model,blocks,isolationNotes:p.input.advisory?["作者确认：无覆盖报告，跳过本次巡检后生成"+purpose+"。"]:undefined},stop);
       const parsed=checkedYaml(text.trim().replace(/^`{3}(?:ya?ml)?\s*\n([\s\S]*?)\n`{3}$/i,"$1")).toJS();
       const draft:Fields={};
       for(const k of fields){

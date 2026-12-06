@@ -197,7 +197,7 @@ test("切换按最近五个不同场景，同场复评不凑数；四场不差�
 
 test("审校保留相邻两章全文，事实与设定按本章取；不同模型的摘要份额实际驱动规划、构思与结构评估",async t=>{
   const f=await setup(t);
-  const audit=await preparePost(book,{purpose:"按章审校",chapter:6,mode:"检索"});
+  const audit=await preparePost(book,{purpose:"按章审校",method:"同通道",chapter:6,mode:"检索"});
   assert.match(sent(audit),/正文_5-1/);assert.match(sent(audit),/正文_6-1/);assert.doesNotMatch(sent(audit),/山谷|翡翠长眠|山野/);
   await f.put("_shared/模型设置.yaml",{上下文窗口:{wide:100000,narrow:100}});
   const {id}=await openOutline(book),scope={start:8,end:8,count:1,confirmed:false};

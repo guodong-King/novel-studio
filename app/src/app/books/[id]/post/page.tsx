@@ -11,5 +11,5 @@ export default async function PostPage({params,searchParams}:{params:Promise<{id
   const [{meta,title},settings,saved]=await Promise.all([bookView(id),readSettings(),purpose==="按章审校"?savedAudit(id,scene):null]);
   const model=resolveModel(settings,purpose,meta);
   return <PostWorkbench key={[id,purpose,chapter,scene].join("/")} book={id} title={title} purpose={purpose} chapter={chapter} scene={scene}
-    defaults={model} saved={saved} codexModel={resolveModel(settings,purpose,{}, "codex").model}/>;
+    defaultMethod={settings.审校方式.按章审校} defaults={model} saved={saved} codexModel={resolveModel(settings,purpose,{}, "codex").model}/>;
 }

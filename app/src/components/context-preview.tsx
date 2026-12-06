@@ -5,9 +5,9 @@ import { channelNames, effortNames, type ChannelId, type Effort } from "../lib/m
 import type { Consent, Isolation } from "../lib/context/isolation";
 import { SummaryWarning } from "./summary-warning";
 import { allocate,overflowMessage,type Budget } from "../lib/context/budget";
-export interface Preview { budget?:Budget; isolation?:Isolation; id:string;blocks:Block[];model:string;window:number;channel:ChannelId;effort?:Effort;notice?:string }
-export function ContextPreview({view,busy,recent,send,close,shorten,fixedMaterials,book,restore,readOnly,sendLabel="确认发送",closeLabel="返回写作台"}:{view:Preview;busy:boolean;recent?:number;
-  book?:string; restore?:(levels:string[],whole:boolean)=>void;readOnly?:boolean; send:(selected:number[],consent?:Consent)=>void;close:()=>void;shorten?:()=>void;fixedMaterials?:boolean;sendLabel?:string;closeLabel?:string}) {
+export interface Preview { budget?:Budget; isolation?:Isolation; id:string;blocks:Block[];model:string;window:number;channel:ChannelId;effort?:Effort;notice?:string;reviewInfo?:string }
+export function ContextPreview({view,busy,recent,send,close,shorten,fixedMaterials,book,restore,readOnly,sendDisabled,sendLabel="确认发送",closeLabel="返回写作台"}:{view:Preview;busy:boolean;recent?:number;
+  book?:string; restore?:(levels:string[],whole:boolean)=>void;readOnly?:boolean; sendDisabled?:boolean; send:(selected:number[],consent?:Consent)=>void;close:()=>void;shorten?:()=>void;fixedMaterials?:boolean;sendLabel?:string;closeLabel?:string}) {
   const [excluded,setExcluded]=useState<number[]>([]);
   const [pinned,setPinned]=useState<number[]>([]);
   const [skipEmpty,setSkipEmpty]=useState(false),[allowLeaks,setAllowLeaks]=useState(false);
@@ -20,6 +20,7 @@ export function ContextPreview({view,busy,recent,send,close,shorten,fixedMateria
   const hits=info?.hits.filter(h=>all.some(b=>b.number===h.number&&b.selected))??[];
   const wire=payload(all),over=view.budget?.effective==="检索" && wire.tokens>view.budget.limit;
   return <section className="panel stack"><div><h2 ref={heading}>发送前预览</h2><p>{channelNames[view.channel]} · {view.model}{view.effort && " · 思考深度："+effortNames[view.effort]}</p></div>
+    {view.reviewInfo && <p className="hint">{view.reviewInfo}</p>}
     {view.budget && <p><strong>{view.budget.mode}{view.budget.mode==="自动"?" → "+view.budget.effective:""}</strong> · 预算 {view.budget.limit.toLocaleString()} token · 实际约 {wire.tokens.toLocaleString()} token（{wire.chars.toLocaleString()} 字） · 全量 {view.budget.fullChars.toLocaleString()} 字（约 {view.budget.fullTokens.toLocaleString()} token）</p>}
     {over && <p className="notice" role="alert">{overflowMessage}</p>}
     {!!dropped.length && <details><summary>因预算落选（{dropped.length} 块）</summary>{dropped.map(b=><p key={b.number}>{b.name} · {b.reason} · {b.omission} · {b.chars} 字 <button disabled={busy} onClick={()=>setPinned([...pinned,b.number])}>加回</button></p>)}</details>}
@@ -46,7 +47,7 @@ export function ContextPreview({view,busy,recent,send,close,shorten,fixedMateria
     {!!hits.length && <div className="leak-warning" role="alert"><strong>可能泄底，请核对发送来源</strong><ul>{hits.map((h,i)=><li key={i}>{h.level} · {h.source} ·「{h.phrase}」</li>)}</ul>
       <label className="check-row"><input type="checkbox" disabled={busy} checked={allowLeaks} onChange={e=>setAllowLeaks(e.target.checked)}/>已核对出处，仍然生成</label></div>}
     {(!wire.system || !wire.input) && <p className="notice">发送需要系统指令和至少一块资料。</p>}
-    <div className="actions"><button disabled={readOnly || over || busy || (!!info?.empty.length && !skipEmpty) || (!!hits.length && !allowLeaks) || !!view.notice || !wire.system || !wire.input} className="primary" onClick={()=>send(blocks.filter(b=>b.selected).map(b=>b.number),{skipEmpty,allowLeaks})}>{readOnly?"仅预览，不发送":sendLabel}</button>
+    <div className="actions"><button disabled={sendDisabled || readOnly || over || busy || (!!info?.empty.length && !skipEmpty) || (!!hits.length && !allowLeaks) || !!view.notice || !wire.system || !wire.input} className="primary" onClick={()=>send(blocks.filter(b=>b.selected).map(b=>b.number),{skipEmpty,allowLeaks})}>{readOnly?"仅预览，不发送":sendLabel}</button>
       <button disabled={busy} onClick={close}>{closeLabel}</button></div></section>;
 }
 

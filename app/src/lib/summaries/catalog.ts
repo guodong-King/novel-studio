@@ -112,8 +112,8 @@ export function targetLength(meta:Record<string,unknown>,kind:SummaryKind){
   if(!(Array.isArray(size)?size:[size]).every(n=>Number.isSafeInteger(n)&&n>0))throw new StoreError("请在作品资料的「摘要篇幅」填写正整数字数。");
   return (Array.isArray(size)?size.join("～"):size)+" 字";
 }
-export function markdownSummary(u:SummaryUnit,fields:Record<string,string>,versions:Versions){
-  const meta={已确认:true,...(u.through?{截至卷:u.through}:{}),依据版本:versions};
+export function markdownSummary(u:SummaryUnit,fields:Record<string,string>,versions:Versions,patrol?:string){
+  const meta={已确认:true,...(patrol?{巡检决定:patrol}:{}),...(u.through?{截至卷:u.through}:{}),依据版本:versions};
   return "---\n"+stringify(meta)+"---\n\n# "+u.label+"\n\n"+
     summaryFields[u.kind].map(k=>(u.kind==="全书梗概"?"":"## "+k+"\n\n")+fields[k].trim()).join("\n\n")+"\n";
 }

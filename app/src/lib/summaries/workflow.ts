@@ -15,6 +15,11 @@ import { memoryChange } from "../postwrite/memory.ts";
 import { taskFile, type MigrationTask } from "../migrate-v3/tasks.ts";
 import { chapterMaterials, chapterSummary } from "./chapter.ts";
 import { summaryShelf, summaryFields, markdownSummary, targetLength, type SummaryKind, type SummaryUnit, type SummaryRow, type Shelf } from "./catalog.ts";
+export async function dueVolumePatrol(book:string,scene:string){
+  if(Number((await bookMetadata(book)).记忆版本)!==3)return null;
+  const shelf=summaryShelf(await planningOutline(book)),u=shelf.units.find(r=>r.kind==="卷摘要"&&!r.blocked&&r.scenes.some(n=>n.sceneId===scene));
+  return u && !await hasPatrolReport(shelf.s.root,u)?u.node.n:null;
+}
 
 const proposals=fieldProposals("分层摘要");
 export const {generate:generateSummary,review:reviewSummary,commit:commitSummary}=proposals;
@@ -36,10 +41,10 @@ export async function summaryLedger(book:string):Promise<SummaryRow[]>{
   }));
 }
 
-// M15 的接点：卷报告用「第NN卷_日期.md」；部可用整部报告或覆盖全部所属卷的报告。
+// 卷报告用「第NN卷_日期.md」；部可用整部报告或覆盖全部所属卷的报告。
 export async function hasPatrolReport(root:string,u:SummaryUnit){
   const files=await listDir(root+"/巡检").catch(e=>{if(e instanceof Error&&hasCode(e.cause,"ENOENT"))return [];throw e;});
-  const report=(prefix:string)=>files.some(f=>f.isFile()&&f.name.startsWith(prefix+"_")&&f.name.endsWith(".md"));
+  const report=(prefix:string)=>files.some(f=>f.isFile() && new RegExp("^"+prefix+"_\\d{4}-\\d{2}-\\d{2}(?:_\\d+)?\\.md$").test(f.name));
   return u.kind==="卷摘要"?report(numbered(u.node.n,"卷")):
     report(numbered(u.node.n,"部"))||u.node.children.every(v=>report(numbered(v.n,"卷")));
 }
@@ -106,7 +111,7 @@ export const previewSummary=inBookContext(async function(book:string,kind:Summar
   if(old && !blocks.some(b=>b.sources.includes(u.file)))add("现有摘要（供修订，不作为新事实）",[u.file],old.text);
   const taskIndex=kind==="章摘要"?tasks.findIndex(t=>t.类别===kind&&t.对象===key&&t.状态==="待确认"):-1;
   const migrationFile=s.root+"/"+taskFile,taskSource=kind==="章摘要"?await read(migrationFile):null;
-  const result=await proposals.preview({book,purpose:kind,meta,blocks,fields:summaryFields[kind],
+  const result=await proposals.preview({book,purpose:kind,advisory,meta,blocks,fields:summaryFields[kind],
     changes(fields,reject){
       if(reject)throw new StoreError("不采用可直接返回台账，不会写入。");
       for(const k of summaryFields[kind])if(typeof fields?.[k]!=="string"||!fields[k].trim())throw new StoreError("请填写「"+k+"」。");
@@ -117,7 +122,7 @@ export const previewSummary=inBookContext(async function(book:string,kind:Summar
         after=idx<0?insertEntry(source,[],entry):Object.entries(entry).reduce((s,[k,v])=>setField(s,[idx],k,v),source);
       }else if(kind==="场景摘要"){
         after=memoryChange(before??"[]\n",{table:kind,fields:{场景:key,标题:u.node.title.replace(/^.*? · /,""),摘要:fields.摘要.trim()}},key,versions[key]).source;
-      }else after=markdownSummary(u,fields,versions);
+      }else after=markdownSummary(u,fields,versions,advisory?"作者确认跳过本次巡检，生成时尚无覆盖报告。":undefined);
       const files:BatchEntry[]=[{file:u.file,before,after}];
       if(taskIndex>=0 && taskSource!==null)files.push({file:migrationFile,before:taskSource,after:setField(taskSource,[taskIndex],"状态","已确认")});
       for(const [file,value] of guards)if(!files.some(f=>f.file===file))files.push({file,before:value,after:value});
@@ -130,5 +135,5 @@ export const previewSummary=inBookContext(async function(book:string,kind:Summar
         throw new StoreError("定稿、审校或大纲归属已变化，请重新预览。");
     },
   });
-  return {...result,advisory,lengthTarget:targetLength(meta,kind)};
+  return {...result,advisory,patrolVolume:kind==="部快照"?(await Promise.all(u.node.children.map(async v=>await hasPatrolReport(s.root,{...u,kind:"卷摘要",node:v})?0:v.n))).find(Boolean):u.node.volume,lengthTarget:targetLength(meta,kind)};
 });

@@ -28,7 +28,7 @@ function newlyRevealed(change:BatchEntry){
 }
 export type ChangeNote={reason?:string;affected?:string[];results?:string[];selection?:string;analyzed?:boolean};
 // 所有面向作者的设定保存都在同一批写入中完成记录和批注。迁移工具有自己的迁移记录。
-export async function writeSettingBatch(book:string,changes:BatchEntry[],note:ChangeNote={}){
+export async function prepareSettingBatch(book:string,changes:BatchEntry[],note:ChangeNote={}){
   const root=bookRoot(book)+"/",log=root+changeFile;
   const settings=changes.filter(c=>c.file.startsWith(root+"设定/") && (c.file!==log||note.analyzed) && (c.before!==c.after || note.analyzed));
   let syncOffer:SyncOffer|undefined;
@@ -63,8 +63,12 @@ export async function writeSettingBatch(book:string,changes:BatchEntry[],note:Ch
     lines.push(...(note.affected??[]).map(s=>"- "+compact(s)),"处理结果：",...(note.results?.length?note.results.map(s=>"- "+compact(s)):[note.analyzed?"未列出受影响项。":"未运行影响分析。"]));
     changes=[...changes.filter(c=>c.file!==log),{file:log,before,after:base.trimEnd()+nl+nl+lines.join(nl)+nl}];
   }
-  await writeBatch(changes);
-  return {syncOffer};
+  return {changes,syncOffer};
+}
+export async function writeSettingBatch(book:string,changes:BatchEntry[],note:ChangeNote={}){
+  const plan=await prepareSettingBatch(book,changes,note);
+  await writeBatch(plan.changes);
+  return {syncOffer:plan.syncOffer};
 }
 // 外部编辑器不经过工作室的保存入口。打开作品或回到窗口时也比对当前实际状态。
 export async function outstandingReveal(book:string):Promise<SyncOffer|null>{

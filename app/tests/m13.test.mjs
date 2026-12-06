@@ -66,7 +66,7 @@ async function fixture(t){
 
 async function propose(kind,key=kind==="全书梗概"?"0":kind==="场景摘要"?"1-1":"1"){
   const preview=await previewSummary(book,kind,key);
-  const {draft}=await generateSummary(book,preview.id,randomUUID());
+  const {draft}=await generateSummary(book,preview.id,randomUUID(),undefined,!!preview.advisory);
   return {preview,draft};
 }
 async function save(kind,key){

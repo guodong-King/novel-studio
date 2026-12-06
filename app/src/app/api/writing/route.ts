@@ -1,3 +1,7 @@
+import { previewPatrol,runPatrol } from "../../../lib/patrol/workflow";
+import { loadReport,reviewHandling,commitHandling,ledgerOptions,type Handling } from "../../../lib/patrol/reports";
+import { dueVolumePatrol } from "../../../lib/summaries/workflow";
+import type { ReviewMethod } from "../../../lib/model/channel-info";
 import { jsonBody, inputText, apiError } from "../../../lib/http";
 import { previewMigration,generateMigration,reviewMigration,commitMigration } from "../../../lib/migrate-v3/workflow";
 import type { TaskKind } from "../../../lib/migrate-v3/tasks";
@@ -94,13 +98,19 @@ async function action(req: Request) {
   const book = inputText(b.book);
   bookRoot(book);
   switch (b.action) {
+    case "patrolPreview":return previewPatrol(book,positive(b.first),positive(b.last),b.method as ReviewMethod);
+    case "patrolRun":return runPatrol(book,inputText(b.id),jobId(),req.signal);
+    case "patrolRead":return loadReport(book,inputText(b.name));
+    case "patrolOptions":return ledgerOptions(book,b.table as Parameters<typeof ledgerOptions>[1]);
+    case "patrolReview":return reviewHandling(book,inputText(b.name),Number(b.index),b.decision as Handling);
+    case "patrolCommit":await commitHandling(book,inputText(b.token));return {};
     case "blindPreview":return prepareBlind(book,inputText(b.sceneId),subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")});
     case "blindGenerate":return generateBlind(book,inputText(b.sceneId),b.picks as Parameters<typeof generateBlind>[2],jobId(),req.signal);
     case "blindSubmit":return submitBlind(book,inputText(b.sceneId),inputText(b.id),b.ballot as Ballot);
     case "blindSwitch":await switchDefault(book);return {};
     case "scene": return getScene(book,inputText(b.sceneId));
     case "summaryPreview":return previewSummary(book,inputText(b.kind) as SummaryKind,inputText(b.key));
-    case "summaryGenerate":return generateSummary(book,inputText(b.id),jobId(),req.signal);
+    case "summaryGenerate":return generateSummary(book,inputText(b.id),jobId(),req.signal,b.skipPatrol===true);
     case "summaryReview":return reviewSummary(book,inputText(b.id),b.fields as Record<string,string>);
     case "summaryCommit":await commitSummary(book,inputText(b.id),inputText(b.token));return {};
     case "migrationPreview":return previewMigration(book,inputText(b.kind) as TaskKind,inputText(b.key));
@@ -154,7 +164,7 @@ async function action(req: Request) {
       const purpose=inputText(b.purpose) as PostPurpose;
       if(!postPurposes.includes(purpose))throw new StoreError("请选择定稿后的操作。");
       const revise=b.revise as Parameters<typeof preparePost>[4];
-      return preparePost(book,{mode:inputText(b.mode,"") as import("../../../lib/context/budget").Mode,purpose,chapter:positive(b.chapter),sceneId:b.sceneId?inputText(b.sceneId):undefined},
+      return preparePost(book,{method:b.method as ReviewMethod,mode:inputText(b.mode,"") as import("../../../lib/context/budget").Mode,purpose,chapter:positive(b.chapter),sceneId:b.sceneId?inputText(b.sceneId):undefined},
         subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")},revise);
     }
     case "postSend":{
@@ -194,7 +204,7 @@ async function action(req: Request) {
     case "approve": {
       if(b.confirmed!==true||!Array.isArray(b.rows))throw new StoreError("请先核对反馈结果并确认通过。");
       await approveScene(book,inputText(b.sceneId),b.rows as ResultRow[],readBase(b.base),b.replace===true);
-      return {};
+      return {patrol:await dueVolumePatrol(book,inputText(b.sceneId))};
     }
     case "adopt": {
       if (!Array.isArray(b.beats) || !b.beats.every(t => typeof t === "string")) throw new StoreError("缺少场景节拍。");

@@ -27,7 +27,7 @@ export function parsePost(base:PostBase,raw:string):PostResult{
       for(const hit of base.auditHits){
         const place=hit.source+"「"+hit.phrase+"」";
         if(!audit.rows.some(r=>r.检查项==="揭示层级" && r.位置.includes(hit.source) && r.位置.includes(hit.phrase)))
-          audit.rows.push({检查项:"揭示层级",位置:place,问题:"命中 "+hit.level+" 的真相原句，需核对是否超限",依据:"本章章纲与谜团揭示表逐字比对",程度:"待核对",修改方向:"核对是否提前坐实了真相"});
+          audit.rows.push({来源:"程序",检查项:"揭示层级",位置:place,问题:"命中 "+hit.level+" 的真相原句，需核对是否超限",依据:"本章章纲与谜团揭示表逐字比对",程度:"待核对",修改方向:"核对是否提前坐实了真相"});
       }
       for(const label of base.planned){
         const row=audit.rows.find(r=>r.检查项==="伏笔落实" && r.问题.startsWith(label+"："));
@@ -42,9 +42,11 @@ export function parsePost(base:PostBase,raw:string):PostResult{
   }catch(e){result.warning=(e as Error).message;}
   return result;
 }
+import { reviewPlan,mergeAudits,mergeRule } from "./review-method.ts";
+import { channelNames } from "../model/channel-info.ts";
 import { auditPackage } from "./audit-context.ts";
 import type { Budget } from "../context/budget.ts";
-type Session={budget?:Budget;book:string;created:number;base:PostBase;model:ReturnType<typeof resolveModel>;home:string;result?:PostResult;
+type Session={review?:Awaited<ReturnType<typeof reviewPlan>>;budget?:Budget;book:string;created:number;base:PostBase;model:ReturnType<typeof resolveModel>;home:string;result?:PostResult;
   parent?:{id:string;index:number};plan?:{token:string;files:FileChange[]};sent?:boolean};
 const state=globalThis as typeof globalThis & {novelPost?:Map<string,Session>};
 const sessions=state.novelPost??=new Map<string,Session>();
@@ -70,27 +72,47 @@ export async function preparePost(book:string,req:PostRequest,channel?:ChannelId
     const old=session(book,revise.id).base;
     for(const file of [old.sceneFile,ruleFile(old,revise.scope,revise.target)])if(old.sources[file]!==base.sources[file])throw new StoreError("规则文件或反馈已变化，请刷新并重新预览。");
   }
-  const model=resolveModel(settings,req.purpose,base.meta,channel,choices);
+  const review=req.purpose==="按章审校"?await reviewPlan(settings,base.meta,req.purpose,
+    base.sceneFiles.map(f=>String(sceneParts(base.sources[f]).doc.get("写作通道")??"")),req.method,channel,choices):undefined;
+  const model=review?.models[0]??resolveModel(settings,req.purpose,base.meta,channel,choices);
   for(const [key,value] of sessions)if(Date.now()-value.created>3600000)sessions.delete(key);
   if(sessions.size>=64)sessions.delete(sessions.keys().next().value!);
-  const audit=req.purpose==="按章审校"?await auditPackage(book,base,settings,model.window,req.mode):undefined;
+  const audit=req.purpose==="按章审校"?await auditPackage(book,base,settings,review?Math.min(...review.models.map(m=>m.window)):model.window,req.mode):undefined;
   if(audit)base.blocks=audit.blocks;
   const id=randomUUID();
-  sessions.set(id,{budget:audit?.budget,book,base,model,home:settings.Codex专用目录,created:Date.now(),parent:revise});
-  const notice=model.channel==="codex"?(await writingAccount(settings.Codex专用目录)).notice:"";
-  return {id,blocks:base.blocks,budget:audit?.budget,...model,notice};
+  sessions.set(id,{review,budget:audit?.budget,book,base,model,home:settings.Codex专用目录,created:Date.now(),parent:revise});
+  const notice=!review && model.channel==="codex"?(await writingAccount(settings.Codex专用目录)).notice:"";
+  return {id,blocks:base.blocks,budget:audit?.budget,...model,notice,reviewInfo:review?[review.method,review.models.map(m=>channelNames[m.channel]+" · "+m.model).join("、"),review.note,review.method==="双审"?mergeRule:""].filter(Boolean).join("　"):""};
 }
 export function sendPost(book:string,id:string,selected:number[],job:string,signal?:AbortSignal){
   return exclusive(job,async s=>{
     const p=session(book,id);
     if(p.sent)throw new StoreError("此预览已经发送，请重新预览。");
-    if(p.model.channel==="codex" && p.home!==(await readSettings()).Codex专用目录)throw new StoreError("写作专用目录已更改，请重新预览。");
+    if((p.review?.models??[p.model]).some(m=>m.channel==="codex") && p.home!==(await readSettings()).Codex专用目录)throw new StoreError("写作专用目录已更改，请重新预览。");
     const guards=p.base.req.purpose==="按章审校"?[p.base.index,...p.base.sceneFiles]:[p.base.sceneFile];
     for(const file of guards)if(await readText(file)!==p.base.sources[file])throw new StoreError("定稿或章表已变化，请刷新并重新预览。");
     const blocks=p.base.blocks.map(b=>({...b,selected:selected.includes(b.number)}));
     p.sent=true;
-    const r=await loggedCall({book,purpose:p.base.req.purpose,...p.model,budget:p.budget,blocks},s);
-    const result=parsePost(p.base,r.text);
+    const outputs=[];
+    for(const model of p.review?.models??[p.model]){
+      if(s.aborted)throw new StoreError("审校已取消。");
+      const r=await loggedCall({book,purpose:p.base.req.purpose,...model,budget:p.budget,blocks},s);
+      outputs.push({source:channelNames[model.channel],response:r,result:parsePost(p.base,r.text)});
+    }
+    const {response:r,result}=outputs[0];
+    if(p.review){
+      const warning=outputs.find(o=>o.result.warning)?.result.warning;
+      result.warning=warning;
+      const summary=outputs.map(o=>o.source+"："+(o.result.audit?.summary??"")).join("\n");
+      result.raw=outputs.map(o=>o.source+"\n"+o.response.text).join("\n\n");
+      if(!warning){
+        const bodies=new Map(p.base.sceneFiles.map(f=>{const sc=sceneParts(p.base.sources[f]);return [String(sc.doc.get("场景")),sc.body];}));
+        const models=mergeAudits(outputs.map(o=>({source:o.source,rows:o.result.audit!.rows.filter(r=>r.来源!=="程序")})),bodies);
+        const auto=outputs.flatMap(o=>o.result.audit!.rows.filter(r=>r.来源==="程序")).filter((r,i,all)=>all.findIndex(a=>a.位置===r.位置)===i && !models.some(a=>a.检查项===r.检查项 && a.位置===r.位置));
+        result.audit={rows:[...models,...auto],
+          summary:[p.review.method,p.review.note,summary].filter(Boolean).join("\n")};
+      }
+    }
     if(p.parent){
       const parent=session(book,p.parent.id);
       const rule=result.rules[0],limit=p.base.req.redraft!;
@@ -111,8 +133,8 @@ export function checkPost(book:string,id:string,decisions:Decisions){
   if(!p.result || p.result.warning)throw new StoreError("尚无可写入的提案。");
   if(p.base.req.purpose==="记忆抽取" && (!Array.isArray(decisions.items) || decisions.items.length!==p.result.items.length ||
     decisions.items.some((r,i)=>r.table!==p.result!.items[i].table)))throw new StoreError("请核对提案中的台账条目。");
-  const model=[p.model.channel,p.model.model,p.model.effort].filter(Boolean).join(" / ");
-  const {files,checks,errors,ready}=buildPlan(p.base,model,p.result.rules,decisions);
+  const model=(p.review?.models??[p.model]).map(m=>[m.channel,m.model,m.effort].filter(Boolean).join(" / ")).join("、");
+  const {files,checks,errors,ready}=buildPlan(p.base,[model,p.review?.method,p.review?.note].filter(Boolean).join(" · "),p.result.rules,decisions);
   if(ready)p.plan={token:randomUUID(),files};
   return {checks,errors,diffs:differences(files),token:p.plan?.token};
 }

@@ -112,7 +112,8 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
     {view && <ContextPreview key={view.id} book={book} restore={(levels,whole)=>preview(purpose,recent,levels,whole)} readOnly={purpose==="生成正文"&&!canWrite} view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2,view.isolation?.restored,view.isolation?.whole)}/>}
     {!view && !report && <BlindProgress book={book} value={progress}/>}
     {report && <ReportEditor report={report} busy={job.busy} cancel={()=>setReport(null)} confirm={(rows,replace)=>void job.work(async()=>{
-      await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
+      const approved=await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
+      if(approved.patrol)router.push("/books/"+book+"/patrol?volume="+approved.patrol);
     })}/>}
     <div className="desk-grid" hidden={!!view||!!report}><section className="panel stack"><h2>节拍</h2>
       <label>章节<select disabled={job.busy} value={chapter} onChange={e=>go(Number(e.target.value))}>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Settings } from "../lib/model/settings";
 import { writing, useModelTask } from "./model-task";
-import { channelNames, effortNames, effortOptions, codexTestModel, type EffortSettings, type Effort } from "../lib/model/channel-info";
+import { reviewMethods,type ReviewMethod,channelNames, effortNames, effortOptions, codexTestModel, type EffortSettings, type Effort } from "../lib/model/channel-info";
 
 export function ModelSettings({initial}:{initial:Settings}) {
   const [extraModel,setExtraModel]=useState("");
@@ -21,6 +21,7 @@ export function ModelSettings({initial}:{initial:Settings}) {
     <form className="settings-form" onSubmit={e=>{e.preventDefault();void job.work(async()=>{
       await writing({action:"saveSettings",settings:s}); job.setMessage("设置已保存。");router.refresh();
     });}}>
+      <h3>默认审校方式</h3>{(["按章审校","全局巡检"] as const).map(k=><label key={k}>{k}<select value={s.审校方式[k]} onChange={e=>change("审校方式",{...s.审校方式,[k]:e.target.value as ReviewMethod})}>{reviewMethods.map(m=><option key={m}>{m}</option>)}</select></label>)}
       <h3>上下文与检索</h3>
       <label>默认模式<select value={s.检索设置.模式} onChange={e=>change("检索设置",{...s.检索设置,模式:e.target.value as Settings["检索设置"]["模式"]})}>{["全量","检索","自动"].map(m=><option key={m}>{m}</option>)}</select></label>
       <p>自动模式只在全量放不下时改用检索。作品资料的「检索设置 → 模式」可覆盖这里的默认值。</p>

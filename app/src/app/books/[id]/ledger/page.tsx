@@ -19,7 +19,7 @@ export default async function Ledger({params,searchParams}:{params:Promise<{id:s
   const names=[...ledgers,...(versioned?extraLedgers:[])];
   const scenes=[...new Set(names.flatMap(k=>tables[k]!.flatMap(row=>originScenes(k,row))))].sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
   const md=q.markdown?ledgerMarkdown(title,tables,typeof meta.主角==="string"?meta.主角:undefined):"";
-  return <main className="document-page stack"><nav className="desk-nav"><a href={base}>← 作品页</a><a href={base+"/search"}>全书搜索</a></nav><h1>《{title}》记忆台账</h1>
+  return <main className="document-page stack"><nav className="desk-nav"><a href={base}>← 作品页</a><a href={base+"/search"}>全书搜索</a>{versioned&&<a href={base+"/patrol"}>全局巡检</a>}</nav><h1>《{title}》记忆台账</h1>
     {versioned&&<SummaryLedger book={id} items={summaries}/>}
     <MigrationTasks book={id} items={tasks}/>
     <section className="panel"><h2>待后文解释</h2>{pending.length?<ul>{pending.map((note,i)=><li key={i}>{note}</li>)}</ul>:<p>目前没有待解释的设定变更。</p>}</section>
