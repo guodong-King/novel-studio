@@ -1,10 +1,8 @@
-import { bookRoot,checkedYaml,visibleName } from "../store/library.ts";
-import { readText,listDir } from "../store/index.ts";
+import { bookRoot,checkedYaml } from "../store/library.ts";
+import { readText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
 import { ledgers,type Ledger } from "./formats.ts";
-import { sceneParts } from "../desk/format.ts";
-import { splitFrontMatter,reviewSections } from "../word-count.ts";
-import { isScalar } from "yaml";
+import { indexedSearch } from "../entities/search-index.ts";
 
 export type Entry=Record<string,unknown>;
 export const extraLedgers=["故事时间","实体","章摘要"] as const;
@@ -48,47 +46,8 @@ export function ledgerMarkdown(title:string,tables:Tables,hero="主角"){
   });
   return "# "+title+" · 记忆台账\n\n"+sections.join("\n\n---\n\n")+"\n";
 }
-export interface Hit{file:string;scene:string;section:string;line:number;left:string;right:string}
-export async function searchBook(book:string,query:string){
-  return (await searchTerms(book,[query])).map(({term:_term,...hit})=>hit);
-}
-export async function searchTerms(book:string,terms:string[]){
-  const hits:(Hit&{term:string})[]=[],root=bookRoot(book),queries=[...new Set(terms.filter(t=>t.trim()))];
-  if(!queries.length)return hits;
-  function scan(file:string,raw:string){
-    const m=/^正文\/[^/]+\/(\d+)-(\d+)_/.exec(file);
-    const scene=m?+m[1]+"-"+ +m[2]:"";
-    const regions:{name:string;at:number;end:number}[]=[];
-    if(scene){
-      const {header,rest}=splitFrontMatter(raw),beat=sceneParts(raw).doc.get("节拍",true);
-      if(isScalar(beat)&&beat.range){
-        const off=header.indexOf("\n")+1;
-        regions.push({name:"场景资料",at:0,end:off+beat.range[0]});
-        regions.push({name:"节拍",at:off+beat.range[0],end:off+beat.range[1]});
-        regions.push({name:"场景资料",at:off+beat.range[1],end:header.length});
-      }else regions.push({name:"场景资料",at:0,end:header.length});
-      const marks=reviewSections(rest,true);
-      regions.push({name:"正文",at:header.length,end:header.length+(marks[0]?.index??rest.length)});
-      marks.forEach((h,i)=>regions.push({name:h[1],at:header.length+h.index!,end:header.length+(marks[i+1]?.index??rest.length)}));
-    }else regions.push({name:file.split("/")[0],at:0,end:raw.length});
-    for(const r of regions)for(const query of queries){
-      let start=r.at,at=raw.indexOf(query,start),line=raw.slice(0,start).split("\n").length;
-      while(at>=0 && at+query.length<=r.end){
-        line+=raw.slice(start,at).split("\n").length-1;
-        hits.push({term:query,file,scene,section:r.name,line,left:raw.slice(Math.max(r.at,at-32),at),right:raw.slice(at+query.length,Math.min(r.end,at+query.length+32))});
-        start=at+1;if(raw[at]==="\n")line++;at=raw.indexOf(query,start);
-      }
-    }
-  }
-  async function walk(folder:string){
-    for(const entry of await listDir(root+"/"+folder)){
-      if(!visibleName(entry.name)||entry.name==="归档")continue;
-      const file=folder+"/"+entry.name;
-      if(entry.isDirectory())await walk(file);
-      else if(entry.isFile() && (folder.startsWith("正文/")?/^\d+-\d+_.+\.md$/.test(entry.name):/\.(md|ya?ml|txt)$/i.test(entry.name)) && !(folder==="正文"))scan(file,await readText(root+"/"+file));
-    }
-  }
-  const folders=["正文","设定","大纲","风格","构思","记忆"];
-  for(const entry of await listDir(root))if(entry.isDirectory()&&folders.includes(entry.name))await walk(entry.name);
-  return hits;
+export type { SearchHit as Hit } from "../entities/search-index.ts";
+export { indexedSearch as searchTerms } from "../entities/search-index.ts";
+export function searchBook(book:string,query:string){
+  return indexedSearch(book,[query]);
 }

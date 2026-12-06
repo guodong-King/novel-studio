@@ -117,7 +117,10 @@ function editTarget(b:Base,fields:Fields) {
     const quote=fields.埋设原文.trim().replaceAll("\r\n","\n");
     if(!quote || !b.bodies.some(body=>body.includes(quote)))throw new StoreError("埋设场景正文中找不到这段连续原文，请核对或不采纳。");
     values={埋设原文:quote};
-  }else values={别名:[...new Set(fields.别名.split(/[、，,\n]/).map(s=>s.trim()).filter(Boolean))]};
+  }else{
+    const existing=checkedYaml(b.before).toJS()[b.index].别名??[];
+    values={别名:[...new Set([...existing,...fields.别名.split(/[、，,\n]/).map(s=>s.trim()).filter(Boolean)])]};
+  }
   if(b.index<0)return insertEntry(b.before,[],values);
   let after=b.before;
   for(const [k,v] of Object.entries(values))after=setField(after,[b.index],k,v);

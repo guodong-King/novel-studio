@@ -4,9 +4,15 @@ import { insertEntry,setField } from "./yaml.ts";
 import { ledgers, type MemoryItem,type Fields } from "./formats.ts";
 import { formalClueId,nextClueNumber } from "../foreshadow.ts";
 import { compareScenes,factVersion,sceneRefs } from "../migrate-v3/facts.ts";
-export function memoryChange(source:string,item:MemoryItem,scene:string,version?:string){
+import { versionedChange } from "./versioned.ts";
+
+export function memoryChange(source:string,item:MemoryItem,scene:string,version?:string,evidence?:{entities:string;body:string}){
+  if(version && ["事实","实体","故事时间"].includes(item.table)){
+    if(!evidence)throw new StoreError("请重新预览，以本场定稿和实体表核对提案。");
+    return versionedChange(source,item,scene,evidence.entities,evidence.body);
+  }
   const {table,fields:f}=item;
-  if(!ledgers.includes(table)||!f||!Object.values(f).every(v=>typeof v==="string"))throw new StoreError("台账条目格式不正确。");
+  if(table==="实体" || table==="故事时间" || !ledgers.includes(table)||!f||!Object.values(f).every(v=>typeof v==="string"))throw new StoreError("台账条目格式不正确。");
   const rows=checkedYaml(source).toJS();
   if(!Array.isArray(rows))throw new StoreError(table+"不是清单。");
   function fields(...keys:string[]){

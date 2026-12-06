@@ -14,12 +14,12 @@ import { readText,type FileChange } from "../store/index.ts";
 import { checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 
-export type PostResult={raw:string;note:string;items:MemoryItem[];rules:Rule[];audit?:Audit;warning?:string};
+export type PostResult={raw:string;note:string;items:MemoryItem[];rules:Rule[];audit?:Audit;warning?:string;stateReview?:string[]};
 function empty(raw:string):PostResult{return {raw,note:"",items:[],rules:[]};}
 export function parsePost(base:PostBase,raw:string):PostResult{
   const result=empty(raw);
   try{
-    if(base.req.purpose==="记忆抽取")Object.assign(result,parseMemory(raw));
+    if(base.req.purpose==="记忆抽取")Object.assign(result,parseMemory(raw,base.cast));
     else if(base.req.purpose==="规则回写")Object.assign(result,parseRules(raw));
     else {
       const audit=parseAudit(raw);

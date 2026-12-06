@@ -32,7 +32,7 @@ export async function writeSettingBatch(book:string,changes:BatchEntry[],note:Ch
   const root=bookRoot(book)+"/",log=root+changeFile;
   const settings=changes.filter(c=>c.file.startsWith(root+"设定/") && (c.file!==log||note.analyzed) && (c.before!==c.after || note.analyzed));
   let syncOffer:SyncOffer|undefined;
-  if(settings.length){
+  if(settings.length || note.analyzed){
     if(note.analyzed && !note.reason?.trim())throw new StoreError("请填写这次设定修改或分析的原因。");
     for(const c of settings){
       if(/\.ya?ml$/i.test(c.file) && c.after!==null)checkedYaml(c.after);
@@ -52,7 +52,8 @@ export async function writeSettingBatch(book:string,changes:BatchEntry[],note:Ch
     for(const c of settings){
       const diff=settingDiff(c.before??"",c.after??"");
       lines.push("- "+c.file.slice(root.length));
-      if(note.analyzed && diff)lines.push(...diff.split("\n").map(l=>"    "+l));
+      // 变更记录也会进入写作上下文，不把谜团表的真相复制到隔离边界之外。
+      if(note.analyzed && diff && c.file!==root+"设定/谜团揭示.yaml")lines.push(...diff.split("\n").map(l=>"    "+l));
       else if(diff){
         const added=diff.match(/^＋ /gm)?.length??0,removed=diff.match(/^－ /gm)?.length??0;
         lines.push("  新增 "+added+" 行，删去 "+removed+" 行。原文对照见文件历史。");

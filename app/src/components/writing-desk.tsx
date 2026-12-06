@@ -156,7 +156,11 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
             <details><summary>候选完整原文</summary><pre className="source">{current?.text}</pre></details></>}
           <button disabled={job.busy || !current} onClick={()=>void job.work(async()=>{const r=await act({action:"choose",sceneId:scene.id,name:picked});await refreshScene();setOther("");setPicked("");job.setMessage(r.warning||"正文已选定，其他候选已收入历史版本。");})}>选定这一版</button></>}
         </> : <p className="muted">采用本章节拍并确认场景后，即可生成正文。</p>}</section>
-      <aside className="panel stack"><h2>当前场景审读</h2>{["自检","与节拍的偏差"].map(k=><section key={k}><h3>{k}</h3>
+      <aside className="panel stack">{scene?.cast && <section><h2>出场人物状态</h2><small>上一场结束时 · 据已保存的节拍与章纲</small>
+        <details><summary>人物和字段怎样选取</summary><p>按章纲出场名单、节拍视角，以及节拍中的名称和别名识别人。人人核对通用字段，也核对以本人名称或别名命名的组。其他组看实体的状态组、备注、人物卡里的组名或品级，以及此前只属于该组的状态字段。共用人物卡只看本人的记录。“未记录”不等于“没有”。</p></details>
+        {!scene.cast.length && <p>节拍和章纲尚未列出人物。</p>}
+        {scene.cast.map(s=><details open key={s.name}><summary>{s.name}</summary><dl>{s.fields.map(f=><div key={f.name}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl></details>)}</section>}
+        <h2>当前场景审读</h2>{["自检","与节拍的偏差"].map(k=><section key={k}><h3>{k}</h3>
         <div className="prose-text">{notes?.[k]||"暂无"}</div></section>)}
         {scene && base && <><FeedbackForm key={JSON.stringify([scene.id,feedback.original,feedback.current.number])} feedback={feedback} source={base.feedback} editable={editable} busy={job.busy} canMark={scene.status==="待审"}
           save={(answers,extra)=>saveRoundEdit({action:"answers",answers,extra},round=>"已保存第 "+round+" 轮意见。")}

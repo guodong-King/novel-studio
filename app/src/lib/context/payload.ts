@@ -1,5 +1,6 @@
 export type Purpose = "生成正文" | "起草节拍" | "局部修改" | "反馈结果";
 export interface Block {
+  required?:boolean;
   number: number; name: string; sources: string[]; text: string; chars: number; tokens: number; selected: boolean; missing: string[];
 }
 export function chars(text: string) { return Array.from(text).length; }

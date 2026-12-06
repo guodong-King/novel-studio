@@ -15,7 +15,7 @@ export function ContextPreview({view,busy,recent,send,close,shorten,fixedMateria
   const wire=payload(blocks);
   return <section className="panel stack"><div><h2 ref={heading}>发送前预览</h2><p>{channelNames[view.channel]} · {view.model}{view.effort && " · 思考深度："+effortNames[view.effort]}</p></div>
     {view.notice && <p className="notice">{view.notice}</p>}
-    {blocks.map(b=><div key={b.number} className="preview-block"><label className="check-row"><input type="checkbox" checked={b.selected} disabled={busy || fixedMaterials}
+    {blocks.map(b=><div key={b.number} className="preview-block"><label className="check-row"><input type="checkbox" checked={b.selected} disabled={busy || fixedMaterials || b.required}
       onChange={()=>setExcluded(b.selected?[...excluded,b.number]:excluded.filter(n=>n!==b.number))}/>
       第 {b.number} 块　{b.name} · {b.chars.toLocaleString()} 字 · 约 {b.tokens.toLocaleString()} token</label>
       {!!info?.hidden.length && b.number===info.settingsBlock && <div className="hint"><strong>已按真相隔离替换为写作暗示</strong><p>当前揭示到 {info.current}。只对这一次发送生效。</p>

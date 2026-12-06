@@ -4,7 +4,8 @@ import { cells, parseResult } from "../desk/proposals.ts";
 export const ledgers=["场景摘要","事实","伏笔","信息差"] as const;
 export type Ledger=typeof ledgers[number];
 export type Fields=Record<string,string>;
-export type MemoryItem={table:Ledger;fields:Fields};
+export const factOperations=["新增","状态变化","更正","失效"] as const;
+export type MemoryItem={table:Ledger|"故事时间"|"实体";fields:Fields};
 export type Scope="只限本书"|"所有作品";
 export interface Rule {source:string;scope:Scope;target:string;reason:string;original:string;revised:string}
 export const auditKeys=["检查项","位置","问题","依据","程度","修改方向"] as const;
@@ -19,20 +20,33 @@ function split(raw:string,heading:string){
   if(!match)throw Error("缺少“"+heading+"”，请查看模型原文。");
   return [s.slice(0,match.index).trim(),s.slice(match.index+match[0].length).trim()];
 }
-export function parseMemory(raw:string){
+export function parseMemory(raw:string,cast?:{name:string;fields:{name:string}[]}[]){
   const [main,note]=split(raw,"需要你确认"), m=/^```ya?ml\s*\n([\s\S]*?)\n```$/i.exec(main);
   if(!m)throw Error("未找到完整的台账 YAML 清单。");
   const doc=parseDocument(m[1]);
   if(doc.errors.length)throw Error("台账清单格式不正确。");
   const data=doc.toJS(),items:MemoryItem[]=[];
-  for(const table of ledgers){
-    const rows=table==="场景摘要"?[data?.[table]]:data?.[table];
+  const tables:MemoryItem["table"][]=cast?["实体","场景摘要","故事时间","事实","伏笔","信息差"]:[...ledgers];
+  for(const table of tables){
+    const value=data?.[table==="实体"?"建议登记的新实体":table];
+    const rows=table==="场景摘要" || table==="故事时间"?[value]:value;
     if(!Array.isArray(rows))throw Error("缺少清单："+table);
     for(const row of rows){
       if(!row || typeof row!=="object" || Array.isArray(row) || !Object.entries(row).every(([k,v])=>v===null || typeof v==="string"||typeof v==="number" ||
-        table==="事实" && k==="出处" && Array.isArray(v) && v.every(s=>typeof s==="string")))throw Error(table+"条目格式不正确。");
+        (table==="事实" && k==="出处" || table==="实体" && k==="别名") && Array.isArray(v) && v.every(s=>typeof s==="string")))throw Error(table+"条目格式不正确。");
       items.push({table,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,Array.isArray(v)?v.join("、"):String(v??"")]))});
     }
+  }
+  if(cast){
+    const reviews=data.状态核对;
+    if(!Array.isArray(reviews))throw Error("缺少出场人物的状态核对清单。");
+    const stateReview=cast.map(s=>{
+      const row=reviews.find(r=>r?.人物===s.name);
+      if(!row || !Array.isArray(row.字段) || !s.fields.every(f=>row.字段.includes(f.name)) || typeof row.结论!=="string" || !row.结论.trim())
+        throw Error(s.name+" 的状态字段未核对完整，请重新抽取。");
+      return s.name+" · "+s.fields.map(f=>f.name).join("、")+"："+row.结论;
+    });
+    return {items,note,stateReview};
   }
   return {items,note};
 }

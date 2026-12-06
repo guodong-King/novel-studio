@@ -7,7 +7,9 @@ import { editSceneFields } from "../desk/format.ts";
 import { sharedRules,type PostBase } from "./context.ts";
 import { auditKeys,type Audit,type MemoryItem,type Rule,type Scope } from "./formats.ts";
 import { memoryChange } from "./memory.ts";
-import { insertEntry,setField } from "./yaml.ts";
+import { setField } from "./yaml.ts";
+
+import { sceneParts } from "../desk/format.ts";
 
 export function ruleFile(base:PostBase,scope:Scope,target:string){
   if(scope==="所有作品" && target==="通用写作规则")return sharedRules;
@@ -37,22 +39,18 @@ export function buildPlan(base:PostBase,model:string,rules:Rule[],decision:Decis
     try{checks.push(run());}catch(e){const message=(e as Error).message;checks.push({error:message});if(accepted.includes(i))errors.push(message);}
   }
   if(req.purpose==="记忆抽取"){
+    const body=base.sceneVersion?sceneParts(sources[base.sceneFile]).body:"";
     for(const [i,item] of (decision.items??[]).entries())check(i,()=>{
-      if(base.sceneVersion && item.table==="事实" && item.fields.主体==="故事时间"){
-        if(!["当前","当前日期","开始","结束"].includes(item.fields.属性) || !item.fields.值?.trim())
-          throw new StoreError("请核对时间属于本场，并填写当前、开始或结束。");
-        const file=base.root+"/记忆/故事时间.yaml",source=current(file),rows=checkedYaml(source).toJS();
-        const idx=rows.findIndex((r:{场景:string})=>r.场景===req.sceneId),before=rows[idx]??null;
-        const key=item.fields.属性==="结束"?"结束":"开始";
-        const after={场景:req.sceneId,开始:null,结束:null,备注:"",...before,[key]:item.fields.值};
-        if(accepted.includes(i))changed.set(file,idx<0?insertEntry(source,[],after):setField(source,[idx],key,item.fields.值));
-        return {file,before,after};
-      }
       const file=base.root+"/记忆/"+item.table+".yaml";
-      const row=memoryChange(current(file),item,req.sceneId!,base.sceneVersion);
+      const row=memoryChange(current(file),item,req.sceneId!,base.sceneVersion,
+        base.sceneVersion?{entities:current(base.root+"/记忆/实体.yaml"),body}:undefined);
       if(accepted.includes(i))changed.set(file,row.source);
       return {file,before:row.before,after:row.after};
     });
+    if(base.sceneVersion && decision.items?.some((item,i)=>item.table==="事实" && accepted.includes(i))){
+      const registry=base.root+"/记忆/实体.yaml";
+      changed.set(registry,current(registry));
+    }
   }else if(req.purpose==="规则回写"){
     const groups=new Map<string,Rule[]>();
     rules.forEach((rule,i)=>check(i,()=>{

@@ -1,5 +1,6 @@
 import { readText, listDir } from "../store/index.ts";
 import { stringify } from "yaml";
+import { sceneStatus,statusText } from "../entities/status.ts";
 import { chapterPlan, chapterThreads, type ChapterPlan } from "../outline/fields.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { truthPolicy, mysteryRows, hiddenLayers, truthPhrases, findLeaks, isolateOutline, isolateTable, type Isolation } from "./isolation.ts";
@@ -173,6 +174,10 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   blocks.push(block(blocks.length+1, "近期反馈结果", feedbackFiles, feedback.join("\n\n")));
   origins.set(blocks.length-1,story.map((text,i)=>({text,file:storyFiles[i]})));
   origins.set(blocks.length,feedback.map((text,i)=>({text,file:feedbackFiles[i]})));
+  if((req.purpose==="生成正文" || req.purpose==="局部修改") && Number(meta.记忆版本)===3 && req.sceneId && targetFile){
+    const state=await sceneStatus({book:id,scene:req.sceneId,sceneFile:targetFile,beat,meta,read});
+    blocks.push({...block(blocks.length+1,"出场人物状态",state.sources,"上一场结束时\n"+statusText(state.states)),required:true});
+  }
   if(editTask){blocks.push(block(blocks.length+1,"本场节拍、当前正文与修改要求",[editTask.file],editTask.text));return finish();}
   const instruction = beats ? `请为第 ${chapter} 章起草节拍。` :
     `${beat}\n请按以上节拍写场景 ${req.sceneId || chapter + "-1"}${title ? "《" + title + "》" : ""}。`;

@@ -11,6 +11,8 @@ import { sceneParts,sceneNumber,positive } from "../desk/format.ts";
 import { resultMarkdown } from "../desk/proposals.ts";
 import { ledgers,eligibleRows,type Scope,type PostPurpose } from "./formats.ts";
 
+import { sceneStatus,statusText,type CastState } from "../entities/status.ts";
+
 export const sharedRules="_shared/通用写作规则.md";
 export type Redraft={rows:string[];scope:Scope;target:string};
 export type PostRequest={purpose:PostPurpose;chapter:number;sceneId?:string;redraft?:Redraft};
@@ -20,7 +22,9 @@ export const postContext=inBookContext(async function (book:string,req:PostReque
   const chapter=positive(req.chapter),root=bookRoot(book),sources:Record<string,string>={};
   const read=async(file:string)=>sources[file]??(sources[file]=await io.read(file));
   const metaFile=root+"/book.yaml",meta=checkedYaml(await read(metaFile)).toJS();
-  const tpl="_shared/提示词模板/"+req.purpose+".md",system=fillTemplate(await read(tpl),meta);
+  const v3Memory=req.purpose==="记忆抽取" && Number(meta.记忆版本)===3;
+  const tpl="_shared/提示词模板/"+(v3Memory?"记忆抽取（版本化）":req.purpose)+".md",system=fillTemplate(await read(tpl),meta);
+  let cast:CastState[]|undefined;
   const blocks:Block[]=[block(1,req.purpose+"指令",[tpl,metaFile],system.text,system.missing)];
   function add(name:string,files:string[],text:string){blocks.push(block(blocks.length+1,name,files,text));}
   async function addFiles(name:string,files:string[]){
@@ -94,13 +98,19 @@ export const postContext=inBookContext(async function (book:string,req:PostReque
       add("本章各场节拍与定稿正文",current.map(s=>s.file),scenes.map(s=>"### "+s.id+" "+s.doc.get("标题")+"\n节拍：\n"+s.doc.get("节拍")+"\n正文：\n"+s.body).join("\n\n"));
       add("本章各场反馈结果",current.map(s=>s.file),scenes.map(s=>"### "+s.id+"\n"+(s.notes["反馈结果"]??"")).join("\n\n"));
     }else{
-      add("本场节拍",[sceneFile],String(first.doc.get("节拍")??""));
+      const beat=String(first.doc.get("节拍")??"");
+      if(v3Memory){
+        const state=await sceneStatus({book,scene:req.sceneId!,sceneFile,beat,body:first.body,meta,read});
+        cast=state.states;
+        add("逐人核对状态字段",state.sources,statusText(cast));
+      }
+      add("本场节拍",[sceneFile],beat);
       add("本场定稿正文",[sceneFile],first.body);
       add("本场反馈结果",[sceneFile],first.notes["反馈结果"]??"");
     }
     add("本次指令",[],audit?"请连读并审校第 "+chapter+" 章。":"请抽取场景 "+req.sceneId+" 带来的台账增量。");
   }
   const sceneVersion=Number(meta.记忆版本)===3 && req.purpose==="记忆抽取"?new Date(await fileModifiedAt(sceneFile)).toISOString():undefined;
-  return {auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneVersion,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
+  return {cast,auditHits,planned,blocks,sources,root,meta,index,sceneFile,sceneVersion,sceneFiles:current.map(s=>s.file),style,settingsFiles,req};
 });
 export type PostBase=Awaited<ReturnType<typeof postContext>>;

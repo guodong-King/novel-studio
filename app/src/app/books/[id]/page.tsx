@@ -21,7 +21,7 @@ export default async function BookPage({ params }: { params: Promise<{ id: strin
       {["类型", "连载平台", "当前卷", "当前揭示层级", "硬规则范围", "默认写作模型", "id"].map(key =>
         <div key={key}><dt>{key === "id" ? "英文编号" : key}</dt><dd>{label(meta[key]) || "未填写"}</dd></div>)}</dl>
     <div className="actions"><a className="button primary" href={base+"/desk"}>进入写作台</a>
-      <a className="button" href={base+"/workshop"}>设定工坊向导</a>
+      <a className="button" href={base+"/workshop"}>设定工坊向导</a><a className="button" href={base+"/entities"}>实体</a>
       <a className="button" href={base+"/ledger"}>记忆台账</a><a className="button" href={base+"/search"}>全书搜索</a>
       <a className="button" href={base+"/logs"}>调用日志</a></div>
     <div className="book-columns">

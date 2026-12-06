@@ -96,9 +96,9 @@ export function saveAnswers(book:string,id:string,answers:string[],extra:string,
 }
 
 // 影响分析一次可提到同场多处，合入一个开放轮，保留作者原有回答和批注。
-export function appendSettingAnnotation(source:string,excerpt:string,opinion:string){
+export function appendSettingAnnotation(source:string,excerpt:string,opinion:string,position?:number){
   const base=reviewBase(sceneParts(source));requireReview(base.status,true);
-  const at=locate(base.body,excerpt);
+  const at=position===undefined?locate(base.body,excerpt):base.body.replace(/\r\n/g,"\n").startsWith(excerpt,position)?position:-1;
   if(!excerpt.trim() || at<0)throw new StoreError("引文在所选场景里找不到或不唯一，请补全原文。");
   const nl=source.includes("\r\n")?"\r\n":"\n";
   const {text,current,openStart}=feedbackForEdit(base,nl);

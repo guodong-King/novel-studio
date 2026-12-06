@@ -1,4 +1,5 @@
 import { manuscript, bookMetadata } from "../manuscript.ts";
+import { sceneStatus } from "../entities/status.ts";
 import { bookRoot, checkedYaml } from "../store/library.ts";
 import { archiveVersion, listDir, readText, writeText, writeBatch } from "../store/index.ts";
 import { insertEntry,setField } from "../postwrite/yaml.ts";
@@ -42,7 +43,9 @@ export async function getScene(book: string, id: string) {
     const file=folder+"/"+name;
     return {name,text:await readData(file),origin:await draftOrigin(file)};
   }));
-  return { id, source:scene.source, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat: String(scene.doc.get("节拍") ?? ""),
+  const meta=await bookMetadata(book),beat=String(scene.doc.get("节拍")??"");
+  const cast=Number(meta.记忆版本)===3?(await sceneStatus({book,scene:id,sceneFile:scene.file,beat,meta})).states:null;
+  return { id, cast, source:scene.source, status: String(scene.doc.get("状态")), title: String(scene.doc.get("标题")), beat,
     extracted:String(scene.doc.get("记忆抽取")??""), body: scene.body, notes: scene.notes, drafts };
 }
 export async function collectExcerpt(book:string,id:string,excerpt:string,focus:string){

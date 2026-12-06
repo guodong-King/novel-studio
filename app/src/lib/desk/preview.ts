@@ -49,6 +49,7 @@ export function sendPreview(book: string, id: string, selected: number[], jobId:
       const now=reviewBase(await findScene(book,sceneId!));
       if(Object.keys(now).some(k=>now[k as keyof typeof now]!==p.base![k as keyof typeof now]))throw new StoreError("审稿内容已变化，请重新预览。");
     }
+    if(p.blocks.some(b=>b.required && !selected.includes(b.number)))throw new StoreError("生成正文必须带上出场人物状态，请重新预览。");
     const blocks = p.blocks.map(b => ({ ...b, selected: selected.includes(b.number) }));
     const isolationNotes=authorizeIsolation(p.isolation,selected,consent);
     const r = await loggedCall({ ...p, purpose, blocks, isolationNotes }, s);

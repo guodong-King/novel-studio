@@ -5,15 +5,18 @@ import { ContextPreview,type Preview } from "./context-preview";
 import { TextDifference } from "./scene-review";
 import { writing,useModelTask,useModelChoices,ModelChoices } from "./model-task";
 import { type ChannelId,type Effort } from "../lib/model/channel-info";
-import { auditKeys,ledgers,type Audit,type AuditRow,type PostPurpose,type Scope,type MemoryItem } from "../lib/postwrite/formats";
+import { auditKeys,ledgers,factOperations,type Audit,type AuditRow,type PostPurpose,type Scope,type MemoryItem } from "../lib/postwrite/formats";
 import type { PostResult,checkPost } from "../lib/postwrite/workflow";
 
 type Checked=ReturnType<typeof checkPost>;
 type Props={book:string;title:string;purpose:PostPurpose;chapter:number;scene:string;defaults:{channel:ChannelId;model:string;effort?:Effort};codexModel:string;
   saved:{日期:string;模型:string;问题:AuditRow[];总评:string}|null};
 const display=(v:unknown)=>typeof v==="string"?v:v==null?"":JSON.stringify(v,null,2);
-function editableKeys({table,fields}:MemoryItem){
+function editableKeys({table,fields}:MemoryItem,versioned:boolean){
   const op=fields.操作;
+  if(table==="实体")return ["名称","类型","别名","备注"];
+  if(table==="故事时间")return ["场景","开始","结束","备注"];
+  if(versioned && table==="事实")return ["操作","主体","属性",...(op==="新增"?["类型"]:["原事实"]),...(op==="失效"?[]:["值"]),"正文原句","理由"];
   const required=table==="场景摘要"?["场景","标题","摘要"]:table==="事实"?["操作","主体","属性",...(op==="修改"?["原值"]:[]),"值","出处"]:
     table==="伏笔"?["操作",...(op==="新增"?["内容","计划回收"]:["ID","说明","新状态"])]:["操作","信息","读者得知于","主角得知于"];
   return [...new Set([...required,...Object.keys(fields)])];
@@ -36,7 +39,7 @@ export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexMo
   const [targets,setTargets]=useState<string[]>([]),[dest,setDest]=useState<Record<number,string>>({}),[feedback,setFeedback]=useState<string[][]>([]);
   const act=(data:object)=>writing({book,...data});
   function invalidate(){setFinal(false);setChecked(null);}
-  function toggle(i:number,on:boolean){setAccepted(a=>on?[...a.filter(n=>n!==i),i]:a.filter(n=>n!==i));setFinal(false);}
+  function toggle(i:number,on:boolean){setAccepted(a=>on?[...a.filter(n=>n!==i),i]:a.filter(n=>n!==i));invalidate();}
   async function open(i:number|null=null){
     setRedraft(i);
     const scope=i===null?null:scopes[i];
@@ -76,10 +79,13 @@ export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexMo
     {!preview&&result&&<section className="panel stack"><h2>本次提案</h2><details open={!!result.warning}><summary>模型原文</summary><pre className="source">{result.raw}</pre></details>
       {redraftRaw&&<details open><summary>重新起草的原文</summary><pre className="source">{redraftRaw}</pre></details>}
       {result.note&&<div><h3>{purpose==="记忆抽取"?"需要你确认":"不建议写入的条目"}</h3><div className="prose-text">{result.note}</div></div>}
-      {purpose==="记忆抽取"&&ledgers.map(table=><section className="stack" key={table}><h3>{table}</h3>
-        {!items.some(r=>r.table===table)&&<small>没有变化</small>}{items.map((r,i)=>r.table===table&&<article className="preview-block stack" key={i}>
-        {checkButton(i,"采用第 "+(i+1)+" 条")}<div className="post-fields">{editableKeys(r).map(k=><label key={k}>{k}{k==="操作"?<select value={r.fields[k]??""} onChange={e=>edit(i,k,e.target.value)}>{(table==="伏笔"?["新增","推进","回收","改状态"]:["新增","修改"]).map(s=><option key={s}>{s}</option>)}</select>:<textarea rows={(r.fields[k]?.length??0)>45?3:1} value={r.fields[k]??""} onChange={e=>edit(i,k,e.target.value)}/>}</label>)}</div>
-        {checked?.checks[i]?.error?<p className="notice">{checked.checks[i].error}</p>:checked?.checks[i]&&<details><summary>与现有条目对比</summary><TextDifference before={display(checked.checks[i].before)} after={display(checked.checks[i].after)}/></details>}</article>)}</section>)}
+      {result.stateReview && <details><summary>逐人状态核对</summary>{result.stateReview.map(s=><p key={s}>{s}</p>)}</details>}
+      {purpose==="记忆抽取"&&(result.stateReview?["实体","场景摘要","故事时间",...factOperations,"伏笔","信息差"]:ledgers).map(group=>{
+        const matches=(r:MemoryItem)=>r.table===group || r.table==="事实" && (r.fields.操作===group || group==="新增" && !factOperations.some(op=>op===r.fields.操作));
+        return <section className="stack" key={group}><h3>{group==="实体"?"建议登记的新实体":factOperations.some(op=>op===group)?"事实 · "+group:group}</h3>
+        {!items.some(matches)&&<small>没有变化</small>}{items.map((r,i)=>matches(r)&&<article className="preview-block stack" key={i}>
+        {checkButton(i,"采用第 "+(i+1)+" 条")}<div className="post-fields">{editableKeys(r,!!result.stateReview).map(k=><label key={k}>{k}{k==="操作"?<select value={r.fields[k]??""} onChange={e=>edit(i,k,e.target.value)}>{(r.table==="伏笔"?["新增","推进","回收","改状态"]:r.table==="事实" && result.stateReview?factOperations:["新增","修改"]).map(s=><option key={s}>{s}</option>)}</select>:<textarea rows={(r.fields[k]?.length??0)>45?3:1} value={r.fields[k]??""} onChange={e=>edit(i,k,e.target.value)}/>}</label>)}</div>
+        {checked?.checks[i]?.error?<p className="notice">{checked.checks[i].error}</p>:checked?.checks[i]&&<details><summary>与现有条目对比</summary><TextDifference before={display(checked.checks[i].before)} after={display(checked.checks[i].after)}/></details>}</article>)}</section>;})}
       {result.rules.map((r,i)=><article className="preview-block stack" key={i}><h3>{r.source}</h3><p>{r.reason}</p><p>目标：{checked?.checks[i]?.file??r.target}</p>
         {feedback.filter(row=>r.source.match(/\d+/g)?.includes(row[0])).map(row=><blockquote key={row[0]}>{row[3]}</blockquote>)}
         <fieldset><legend>作用范围</legend>{(["只限本书","所有作品"] as Scope[]).map(scope=><label className="check-row" key={scope}><input type="radio" name={"scope-"+i} checked={scopes[i]===scope} onChange={()=>{setScopes(old=>old.map((s,n)=>n===i?scope:s));toggle(i,false);}}/>{scope}</label>)}</fieldset>
