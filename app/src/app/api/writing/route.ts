@@ -13,6 +13,8 @@ import { preparePost,sendPost,checkPost,commitPost,previewAnnotation } from "../
 import { postPurposes,type PostPurpose,type AuditRow } from "../../../lib/postwrite/formats";
 import type { Decisions } from "../../../lib/postwrite/plan";
 import { writeBatch } from "../../../lib/store";
+import { previewHints, generateHints, commitHints } from "../../../lib/writing-hints/workflow";
+import type { HintEdit } from "../../../lib/writing-hints/formats";
 
 function subscriptionChoice(value:unknown) {
   if(value===undefined || value==="") return undefined;
@@ -75,6 +77,14 @@ async function action(req: Request) {
   bookRoot(book);
   switch (b.action) {
     case "scene": return getScene(book,inputText(b.sceneId));
+    case "hintPreview": {
+      if (!Array.isArray(b.levels) || !b.levels.every(l=>typeof l==="string")) throw new StoreError("请选择起草层级。");
+      const r=b.revise as Record<string,unknown>|undefined;
+      return previewHints(book,b.levels,subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")},
+        r?{id:inputText(r.id),level:inputText(r.level),opinion:inputText(r.opinion),hint:inputText(r.hint)}:undefined);
+    }
+    case "hintSend": return generateHints(book,inputText(b.id),jobId(),req.signal);
+    case "hintCommit": await commitHints(book,inputText(b.id),b.edits as HintEdit[]); return {};
     case "postPreview":{
       const purpose=inputText(b.purpose) as PostPurpose;
       if(!postPurposes.includes(purpose))throw new StoreError("请选择定稿后的操作。");

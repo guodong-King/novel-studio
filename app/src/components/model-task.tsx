@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { requestJson } from "./client-request";
 
+import { channelNames, effortNames, effortOptions, type ChannelId, type Effort } from "../lib/model/channel-info";
+
 export const writing = (body: object) => requestJson("/api/writing",body);
 export function useModelTask() {
   const [task,setTask] = useState<{id:string;start:number} | null>(null);
@@ -30,3 +32,15 @@ export function useModelTask() {
   return { busy, work, generate, progress, message, setMessage };
 }
 
+
+export function useModelChoices() {
+  const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
+  return {channel,setChannel,model,setModel,effort,setEffort};
+}
+export type ModelDefaults={channel:ChannelId;model:string;effort?:Effort};
+export function ModelChoices({channel,setChannel,model,setModel,effort,setEffort,defaults,codexModel}:ReturnType<typeof useModelChoices> & {defaults:ModelDefaults;codexModel:string}) {
+  const ch=(channel||defaults.channel) as ChannelId,levels=effortOptions(ch,model||(ch==="codex"?codexModel:defaults.model));
+  return <div className="model-choices"><label>通道<select value={channel} onChange={e=>{setChannel(e.target.value);setEffort("");setModel("");}}><option value="">沿用默认（{channelNames[defaults.channel]}）</option><option value="claude">Claude 订阅</option><option value="codex">Codex 订阅</option></select></label>
+      <label>型号<input value={model} placeholder={ch===defaults.channel?defaults.model:"按用途设置"} onChange={e=>{setModel(e.target.value);setEffort("");}}/></label>
+      <label>思考深度<select value={effort} disabled={!levels.length} onChange={e=>setEffort(e.target.value)}><option value="">{ch===defaults.channel && defaults.effort?"默认（"+effortNames[defaults.effort]+"）":"按用途设置"}</option>{levels.map(v=><option key={v} value={v}>{effortNames[v]}</option>)}</select></label></div>;
+}

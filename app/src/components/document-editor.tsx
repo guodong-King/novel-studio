@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { previewDocument } from "../lib/preview";
 import { requestJson, RequestError } from "./client-request";
 import { HistoryPanel, type DocumentState } from "./history-panel";
+import { HintWorkbench, type HintSetup } from "./hint-workbench";
 
 function Preview({ text }: { text: string }) {
   const { header, html } = useMemo(() => previewDocument(text), [text]);
@@ -11,12 +12,13 @@ function Preview({ text }: { text: string }) {
     <div dangerouslySetInnerHTML={{ __html: html }} /></div>;
 }
 
-export function DocumentEditor({ book, file, initial }: { book: string | null; file: string; initial: DocumentState }) {
+export function DocumentEditor({ book, file, initial, hints }: { book: string | null; file: string; initial: DocumentState; hints?:HintSetup|{error:string} }) {
   const router = useRouter();
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial.content);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [hintBusy,setHintBusy]=useState(false);
   const [conflict, setConflict] = useState(false);
   const [history, setHistory] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -45,7 +47,7 @@ export function DocumentEditor({ book, file, initial }: { book: string | null; f
   function sync(state: DocumentState, notice: string) {
     setSaved(state); setDraft(state.content); setMessage(notice); setConflict(false); setGeneration(n => n + 1);
     setDestination("");
-    if (file === "book.yaml") router.refresh();
+    if (file === "book.yaml" || hints) router.refresh();
   }
   async function save(overwrite: boolean) {
     setBusy(true); setMessage("");
@@ -57,9 +59,9 @@ export function DocumentEditor({ book, file, initial }: { book: string | null; f
       else setMessage((error as Error).message);
     } finally { setBusy(false); }
   }
-  async function reload() {
+  async function reload(notice="已重新载入磁盘上的版本。") {
     setBusy(true);
-    try { sync(await requestJson(url), "已重新载入磁盘上的版本。"); }
+    try { sync(await requestJson(url), notice); }
     catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -77,12 +79,18 @@ export function DocumentEditor({ book, file, initial }: { book: string | null; f
       <button onClick={() => setDestination("")}>留下继续编辑</button>
       <button onClick={() => { leaving.current = true; window.location.assign(destination); }}>放弃修改并离开</button></div></div>}
     {conflict && <div className="confirmation" role="alert"><p>这个文件在别处被改过。</p><div className="actions">
-      <button disabled={busy} onClick={reload}>重新载入（放弃我的修改）</button>
+      <button disabled={busy} onClick={()=>reload()}>重新载入（放弃我的修改）</button>
       <button disabled={busy} onClick={() => save(true)}>仍然保存（覆盖别处的修改，别处那版会存进历史）</button></div></div>}
-    {history && <HistoryPanel key={generation} url={url} dirty={dirty} readOnly={readOnly}
+    {history && <HistoryPanel key={generation} url={url} dirty={dirty} readOnly={readOnly || hintBusy}
       onRestore={state => sync(state, "已回退，原来的当前版已存入历史。")} />}
+    {book && hints && ("error" in hints?<p className="notice">无法起草写作暗示：{hints.error}</p>:
+      <fieldset className="hint-workspace" disabled={busy || dirty || saved.revision!==initial.revision}>
+        {dirty && <p className="notice">请先保存下面的原文修改，再起草或写入暗示。</p>}
+        <HintWorkbench key={book+initial.revision} book={book} setup={hints} onWorking={setHintBusy}
+          onSaved={()=>reload("写作暗示已写入，原文件已存入历史版本。")}/>
+      </fieldset>)}
     <div className={!readOnly && markdown ? "editor-grid" : "editor-single"}>
-      {!readOnly && <label className="editor-label">编辑原文<textarea value={draft} disabled={busy} spellCheck={false}
+      {!readOnly && <label className="editor-label">编辑原文<textarea value={draft} disabled={busy || hintBusy} spellCheck={false}
         onChange={e => { setDraft(e.target.value); setMessage(""); }} /></label>}
       {markdown && <section className="preview-pane"><h2>预览</h2><Preview text={draft} /></section>}
       {readOnly && !markdown && <pre className="source">{draft}</pre>}

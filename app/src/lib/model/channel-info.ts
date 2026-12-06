@@ -4,12 +4,12 @@ export const effortNames = {low:"低（low）",medium:"中（medium）",high:"�
 export type Effort = keyof typeof effortNames;
 export const codexWritingModel = "gpt-6.2-astra";
 export const codexTestModel = "gpt-6-luna";
-export const purposeDefaults = {正文:"high",节拍:"high",局部修改:"high",反馈结果:"medium",抽取:"medium",规则回写:"medium",按章审校:"high",测试:"low"} as const;
+export const purposeDefaults = {正文:"high",节拍:"high",局部修改:"high",反馈结果:"medium",抽取:"medium",规则回写:"medium",按章审校:"high",写作暗示起草:"high",测试:"low"} as const;
 export type EffortSettings = Record<keyof typeof purposeDefaults,Effort>;
 export function effortPurpose(purpose:string):keyof EffortSettings {
   if(purpose==="生成正文")return "正文";
   if(purpose==="起草节拍")return "节拍";
-  if(purpose==="局部修改" || purpose==="反馈结果" || purpose==="规则回写" || purpose==="按章审校")return purpose;
+  if(purpose==="局部修改" || purpose==="反馈结果" || purpose==="规则回写" || purpose==="按章审校" || purpose==="写作暗示起草")return purpose;
   if(purpose==="抽取" || purpose==="记忆抽取")return "抽取";
   return "测试";
 }

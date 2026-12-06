@@ -73,7 +73,7 @@ export function revision(content: string) {
 }
 
 export class EditConflict extends StoreError {
-  constructor() { super("这个文件在别处被改过。"); }
+  constructor(message="这个文件在别处被改过。") { super(message); }
 }
 
 // 只供已验证目标和历史目录的存储操作使用。

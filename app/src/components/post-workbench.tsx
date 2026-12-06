@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ContextPreview,type Preview } from "./context-preview";
 import { TextDifference } from "./scene-review";
-import { writing,useModelTask } from "./model-task";
-import { channelNames,effortNames,effortOptions,type ChannelId,type Effort } from "../lib/model/channel-info";
+import { writing,useModelTask,useModelChoices,ModelChoices } from "./model-task";
+import { type ChannelId,type Effort } from "../lib/model/channel-info";
 import { auditKeys,ledgers,type Audit,type AuditRow,type PostPurpose,type Scope,type MemoryItem } from "../lib/postwrite/formats";
 import type { PostResult,checkPost } from "../lib/postwrite/workflow";
 
@@ -28,13 +28,12 @@ function Transfer({row,book,chapter}:{row:AuditRow;book:string;chapter:number}){
 }
 export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexModel,saved}:Props){
   const job=useModelTask(),router=useRouter(),desk="/books/"+book+"/desk?chapter="+chapter+"&scene="+scene;
-  const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
+  const choices=useModelChoices(),{channel,effort,model}=choices;
   const [preview,setPreview]=useState<Preview|null>(null),[id,setId]=useState(""),[result,setResult]=useState<PostResult|null>(null);
   const [items,setItems]=useState<MemoryItem[]>([]),[accepted,setAccepted]=useState<number[]>([]),[audit,setAudit]=useState<Audit>();
   const [scopes,setScopes]=useState<Scope[]>([]),[checked,setChecked]=useState<Checked|null>(null),[final,setFinal]=useState(false);
   const [redraft,setRedraft]=useState<number|null>(null),[redraftRaw,setRedraftRaw]=useState("");
   const [targets,setTargets]=useState<string[]>([]),[dest,setDest]=useState<Record<number,string>>({}),[feedback,setFeedback]=useState<string[][]>([]);
-  const ch=(channel||defaults.channel) as ChannelId,levels=effortOptions(ch,model||(ch==="codex"?codexModel:defaults.model));
   const act=(data:object)=>writing({book,...data});
   function invalidate(){setFinal(false);setChecked(null);}
   function toggle(i:number,on:boolean){setAccepted(a=>on?[...a.filter(n=>n!==i),i]:a.filter(n=>n!==i));setFinal(false);}
@@ -70,9 +69,7 @@ export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexMo
   }
   return <main className="document-page stack"><nav className="desk-nav"><a href={desk}>← 写作台</a><a href={"/books/"+book+"/ledger"}>记忆台账</a><a href={"/books/"+book+"/logs"}>调用日志</a></nav>
     <h1>{purpose} · 《{title}》{purpose==="按章审校"?"第 "+chapter+" 章":scene}</h1>
-    {!preview&&<section className="panel stack"><div className="model-choices"><label>通道<select value={channel} onChange={e=>{setChannel(e.target.value);setEffort("");setModel("");}}><option value="">沿用默认（{channelNames[defaults.channel]}）</option><option value="claude">Claude 订阅</option><option value="codex">Codex 订阅</option></select></label>
-      <label>型号<input value={model} placeholder={ch===defaults.channel?defaults.model:"按用途设置"} onChange={e=>{setModel(e.target.value);setEffort("");}}/></label>
-      <label>思考深度<select value={effort} disabled={!levels.length} onChange={e=>setEffort(e.target.value)}><option value="">按用途设置</option>{levels.map(v=><option key={v} value={v}>{effortNames[v]}</option>)}</select></label></div>
+    {!preview&&<section className="panel stack"><ModelChoices defaults={defaults} codexModel={codexModel} {...choices}/>
       <button disabled={job.busy} onClick={()=>void job.work(()=>open())}>预览{purpose}资料</button></section>}
     {job.progress}{job.message&&<p role="status" className="hint">{job.message}</p>}
     {preview&&<ContextPreview key={preview.id} view={preview} recent={2} shorten={()=>{}} busy={job.busy} close={()=>setPreview(null)} send={sel=>void job.work(()=>send(sel))}/>}

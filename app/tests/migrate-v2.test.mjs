@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { parse } from "yaml";
 import { initialStudio } from "./fixtures/initial-studio.mjs";
-import { migrateWugang } from "../src/lib/migrate-v2/index.ts";
+import { migrateWugang, refreshMigrationReport } from "../src/lib/migrate-v2/index.ts";
 import { chapterFile, cluesFile, settingFile, volumeFile, wholeFile, mysteryFile, archiveDir, extendClues } from "../src/lib/migrate-v2/planning.ts";
 import { splitSetting } from "../src/lib/migrate-v2/setting.ts";
 import { checkCoverage, previews } from "../src/lib/migrate-v2/audit.ts";
@@ -62,6 +62,11 @@ test("M6-a 演练：逐行去处、历史、真相、旧字段、五种预览和
   assert.match(await read("设定/势力.md"),/见 谜团揭示.yaml L3，见 谜团揭示.yaml L5/);
   assert.doesNotMatch(await read("设定/人物/许砚.md"),/世界多出来的一个字/);
   const setting=splitSetting(old,extendClues(originals.get(cluesFile)).rows,parse(await read("book.yaml")));
+  assert.equal(setting.moves.length,6);
+  for(const phrase of ["一个报馆校对员发现，自己是这个世界的一个错字。","错字之身与核心真相直接绑定","差异在于文字媒介、记忆代价和错字主角"]){
+    assert.ok((await read(settingFile)).includes(old.split(/\r?\n/).find(line=>line.includes(phrase))));
+    assert.ok(!layers[3].真相补充.some(row=>row.原文.includes(phrase)));
+  }
   const files=new Map();
   for(const f of [...setting.out.keys(),archiveDir+"/"+settingFile]) files.set(f,await read(f));
   files.set("设定/硬规则.md",files.get("设定/硬规则.md").replace("异文必须","模拟缺行"));
@@ -70,7 +75,11 @@ test("M6-a 演练：逐行去处、历史、真相、旧字段、五种预览和
   await assert.rejects(migrateWugang(),/拒绝重复/);
   assert.deepEqual(await listHistory(prefix+chapterFile),previousHistory);
   assert.ok(previousHistory.length);
+  await refreshMigrationReport();
+  assert.deepEqual(await listHistory(prefix+chapterFile),previousHistory);
   const report=await readFile(path.join(root,"docs/v2结构迁移核对报告.md"),"utf8");
+  assert.match(report,/以上三句经作者确认不属泄底，已放回/);
+  assert.match(report,/作者已确认不迁/);
   assert.match(report,/找不到去处 0 行/);
 
   const tree=await fileTree(prefix.slice(0,-1),"设定");

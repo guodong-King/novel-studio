@@ -20,15 +20,17 @@ export const descriptions:Record<string,string> = {
   [openingFile]:"已由卷纲取代的开篇旧构想，不再用于写作。",
   "构思/会话/.gitkeep":"给未来的构思会话留一个空目录。", "构思/方案存档.md":"日后记录否决或暂缓的方案，现在没有条目。",
 };
-const hints = [
+export const restored = [
   {place:"0 卖点 · 主角版一句话",original:"一个报馆校对员发现，自己是这个世界的一个错字。",level:"L4"},
+  {place:"9 吸引力检查 · 主角位置 / 依据",original:"错字之身与核心真相直接绑定",level:"L4"},
+  {place:"9 吸引力检查 · 原创性 / 依据",original:"品阶加分支的结构是类型通用框架；差异在于文字媒介、记忆代价和错字主角",level:"L4"},
+];
+const hints = [
   {place:"4 势力 · 惜字会 / 与主角的关系",original:"主角本身就是一个“错字”，迟早会成为他们的目标",level:"L4"},
   {place:"4 势力 · 续书会 / 实际",original:"相信异文是某部“原稿”，要把它抄全",level:"L3"},
   {place:"4 势力 · 续书会 / 实际",original:"迎回“原主”",level:"L5"},
   {place:"5.3 金手指 · 与谜团绑定",original:"他是这个世界多出来的一个字（见第 6 节）。",level:"L4"},
   {place:"7 配角草图 · 先生 / 欲望",original:"迎回原主",level:"L5"},
-  {place:"9 吸引力检查 · 主角位置 / 依据",original:"错字之身与核心真相直接绑定",level:"L4"},
-  {place:"9 吸引力检查 · 原创性 / 依据",original:"品阶加分支的结构是类型通用框架；差异在于文字媒介、记忆代价和错字主角",level:"L4"},
 ];
 export const borderline = [
   ["2.1、2.4","能力与外来记忆的体验；没有说这些记忆都指向同一座城。2.4 的旧节号仅换成新指引。"],

@@ -145,6 +145,8 @@ summary { cursor: pointer; font-weight: 600; }
 .file-list .file-list, .folder-note { margin-left: 15px; padding-left: 12px; border-left: 1px solid var(--rule); }
 .file-list small { margin-left: 10px; color: var(--muted); }
 .document-page { width: min(1400px, calc(100% - 48px)); }
+.hint-workspace { min-inline-size: 0; border: 0; padding: 0; margin: 0 0 24px; }
+.hint-workspace fieldset { min-inline-size: 0; border: 1px solid var(--rule); border-radius: 4px; padding: 14px; }
 .document-page h1 { font-size: clamp(25px, 3.5vw, 40px); overflow-wrap: anywhere; }
 .document-page .shelf-heading { margin-top: 14px; }
 .editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

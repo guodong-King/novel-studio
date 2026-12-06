@@ -17,6 +17,21 @@ async function exists(file:string) {
   try { await lstat(await studioPath(root+file)); return true; }
   catch (e) { if (hasCode(e,"ENOENT")) return false; throw e; }
 }
+async function originalBeats(original:string) {
+  const beats=[];
+  const folder="正文/第01卷/", entries=await listDir(root+folder);
+  const oldBeats=beatBlocks(section(original.replaceAll("\r\n","\n"),10));
+  for (const [old,id] of [["T1","1-1"],["T2","1-2"],["T3","2-1"]]) {
+    const name=entries.find(e=>e.name.startsWith("00"+id+"_"))?.name;
+    if (!name) throw Error("缺少对应的原场景："+id);
+    const file=folder+name;
+    const beat=String(sceneParts(await read(file)).doc.get("节拍")).trimEnd();
+    if (beat!==oldBeats.get(old)?.trimEnd()) throw Error("原场景的节拍与第 10 节不同："+id);
+    beats.push({id:old,file});
+  }
+  return beats;
+}
+
 export async function migrateWugang() {
   if (await exists(mysteryFile) || await exists(archiveDir)) throw Error("《雾港》已经迁移或已留存迁移原件，拒绝重复运行，未覆盖任何文件。");
   const [original,volume,chapters,clues,book]=await Promise.all([settingFile,volumeFile,chapterFile,cluesFile,"book.yaml"].map(read));
@@ -40,17 +55,7 @@ export async function migrateWugang() {
   const archive=archiveDir+"/"+settingFile;
   const planned=checkCoverage(setting,new Map([...out,[archive,original]]));
   if (planned.missing.length) throw Error("尚未找到去处的原稿行："+planned.missing.join("、"));
-  const beats=[];
-  const folder="正文/第01卷/", entries=await listDir(root+folder);
-  const oldBeats=beatBlocks(section(original.replaceAll("\r\n","\n"),10));
-  for (const [old,id] of [["T1","1-1"],["T2","1-2"],["T3","2-1"]]) {
-    const name=entries.find(e=>e.name.startsWith("00"+id+"_"))?.name;
-    if (!name) throw Error("缺少对应的原场景："+id);
-    const file=folder+name;
-    const beat=String(sceneParts(await read(file)).doc.get("节拍")).trimEnd();
-    if (beat!==oldBeats.get(old)?.trimEnd()) throw Error("原场景的节拍与第 10 节不同："+id);
-    beats.push({id:old,file});
-  }
+  const beats=await originalBeats(original);
   const creates=[...out].filter(([file])=>!originals.has(file));
   for (const [file] of creates) if (await exists(file)) throw Error("新文件已存在，未覆盖："+file);
   const before=await previews();
@@ -63,6 +68,18 @@ export async function migrateWugang() {
   const actual=new Map<string,string>();
   for (const file of [...out.keys(),archive]) actual.set(file,await read(file));
   const report=makeReport(setting,actual,Object.keys(references),beats,before,await previews());
+  await writeImportDoc(reportName,report.text);
+  return report.counts;
+}
+
+// 只读归档和现行作品。唯一的写入是带历史版本的核对报告。
+export async function refreshMigrationReport() {
+  const archive=archiveDir+"/"+settingFile;
+  const [original,clues,book]=await Promise.all([archive,cluesFile,"book.yaml"].map(read));
+  const setting=splitSetting(original,checkedYaml(clues).toJS(),checkedYaml(book).toJS());
+  const files=new Map<string,string>();
+  for (const file of [...setting.out.keys(),"设定/变更记录.md",volumeFile,chapterFile,cluesFile,archive]) files.set(file,await read(file));
+  const report=makeReport(setting,files,Object.keys(references),await originalBeats(original),undefined,await previews());
   await writeImportDoc(reportName,report.text);
   return report.counts;
 }
