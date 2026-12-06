@@ -4,6 +4,7 @@ import { StoreError } from "../store/paths.mjs";
 import { insertEntry, setField } from "../postwrite/yaml.ts";
 import { editSceneFields } from "../desk/format.ts";
 import { readHistory } from "../store/index.ts";
+import { planLabels,type LedgerRow } from "../foreshadow.ts";
 import { actions, chapterPlan, roles, states, volumeRules, type ChapterPlan, type OutlineNode, type State, type UpperPlan } from "./fields.ts";
 import { blankIndex, editable, front, indexFile, ledgerFile, logFile, lookup, numbered, publish, wholeFile, type Snapshot } from "./tree.ts";
 
@@ -67,13 +68,11 @@ export function modifyLedger(d:Draft,transform:(r:Snapshot["ledger"][number])=>R
 }
 export type LedgerDiff={id:string;field:string;before:string;after:string};
 export function applyPlans(d:Draft,plans:ChapterPlan[]):LedgerDiff[] {
-  const s=d.snapshot,diff:LedgerDiff[]=[];
-  const refs=new Set(s.ledger.map(r=>r.ID));
+  const diff:LedgerDiff[]=[];
   const touched=new Set(plans.map(p=>p.章));
   const recovery=new Map<string,number>();
   for(const p of plans){
     for(const a of actions)for(const id of p.伏笔[a]){
-      if(!refs.has(id))fail("第 "+p.章+" 章引用了账本中没有的伏笔 "+id+"，请先在账本建立条目或移除该引用。");
       if(a==="回收"){
         if(recovery.has(id))fail(id+" 只能安排一个计划回收章。");
         recovery.set(id,p.章);
@@ -81,14 +80,23 @@ export function applyPlans(d:Draft,plans:ChapterPlan[]):LedgerDiff[] {
     }
   }
   modifyLedger(d,row=>{
-    const updates:Record<string,unknown>={};
+    const updates:Partial<LedgerRow>={};
+    const separate="计划埋设章" in row;
+    if(separate && row.状态==="计划"){
+      const planting=plans.filter(p=>p.伏笔.新埋.includes(row.ID));
+      if(planting.length>1)fail(row.ID+" 只能安排一个计划埋设章。");
+      const was=row.计划埋设章??null;
+      const removed=was!==null && touched.has(was) && d.snapshot.all.some(n=>n.plan?.章===was&&n.plan.伏笔.新埋.includes(row.ID));
+      const now=planting[0]?.章??(removed?null:was);
+      if(now!==was)updates.计划埋设章=now;
+    }
     const previous=row.计划推进章??[];
-    const next=[...new Set([...previous.filter(n=>!touched.has(n)),...plans.filter(p=>p.伏笔.新埋.includes(row.ID)||p.伏笔.推进.includes(row.ID)).map(p=>p.章)])].sort((a,b)=>a-b);
+    const next=[...new Set([...previous.filter(n=>!touched.has(n)),...plans.filter(p=>(!separate&&p.伏笔.新埋.includes(row.ID))||p.伏笔.推进.includes(row.ID)).map(p=>p.章)])].sort((a,b)=>a-b);
     if(next.length!==previous.length || next.some(n=>!previous.includes(n)))updates.计划推进章=next;
     const was=row.计划回收章??null,now=recovery.get(row.ID)??(was!==null&&touched.has(was)?null:was);
     if(was!==now)updates.计划回收章=now;
     for(const [field,value] of Object.entries(updates))diff.push({id:row.ID,field,before:String(row[field as keyof typeof row]??"")||"无",after:String(value??"")||"无"});
-    return updates;
+    return {...updates,...planLabels(row,updates)};
   });
   return diff;
 }

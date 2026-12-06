@@ -34,7 +34,7 @@ function Details({book,view,n,saved,defaults,codexModel}:{book:string;view:Outli
     {!!n.due.length&&<p className="overdue">到期未回收：{n.due.join("、")}。计划回收章已有通过的正文，账本仍标为“已埋”。</p>}
     {n.kind==="章"&&<><p>{n.started?"已动笔，章号固定":"未动笔"} · {n.words.toLocaleString("zh-CN")} 字 · {n.passed}/{n.total} 场通过</p>
       <section className="preview-block"><h3>本章伏笔计划</h3>{actions.map(a=><div key={a}><strong>{a}</strong>
-        {n.threads?.filter(t=>t.action===a).length?n.threads.filter(t=>t.action===a).map(t=><p key={t.id}>{t.id} · {t.detail||"账本未填内容"} <small>（{t.source}{t.source.startsWith("仅")?"，两处计划不一致":""}）</small></p>):<span className="muted">　无</span>}</div>)}</section></>}
+        {n.threads?.filter(t=>t.action===a).length?n.threads.filter(t=>t.action===a).map(t=><p key={t.id}>{t.id} · {t.detail||"账本未填内容"} <small>（{t.source}{t.pending?"，尚未在正文埋设":""}{t.source.startsWith("仅")?"，两处计划不一致":""}）</small></p>):<span className="muted">　无</span>}</div>)}</section></>}
     <div className="actions">
       {doc&&<button className="primary" onClick={()=>setExpanding(!expanding)}>{expanding?"返回节点详情":n.kind==="卷"?"展开章纲":n.kind==="部"?"展开为卷":"展开为部"}</button>}
       {n.kind==="章"&&<a className="button primary" href={dest+"#chapter-beats"}>展开为场 · 起草本章节拍</a>}

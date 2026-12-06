@@ -1,3 +1,5 @@
+import type { LedgerRow, PlannedClue } from "../foreshadow.ts";
+export type { LedgerRow } from "../foreshadow.ts";
 export const states = ["草案","已确认","已锁定"] as const;
 export type State = typeof states[number];
 export const roles = ["推进","转折","铺垫","爽点","世界观展开","情感"];
@@ -18,16 +20,28 @@ export function chapterPlan(row:Partial<ChapterPlan>,n:number):ChapterPlan {
     伏笔:{新埋:list(row.伏笔?.新埋),推进:list(row.伏笔?.推进),回收:list(row.伏笔?.回收)},
     揭示:String(row.揭示??""),章末钩子:String(row.章末钩子??""),计划字数:row.计划字数??""};
 }
-export type LedgerRow={ID:string;内容?:string;状态?:string;计划推进章?:number[];计划回收章?:number|null};
+// 三栏是正式引用位置。作者在梗概、钩子等文字中提及本方案的临时编号时，也随之核对。
+export function chapterClueUses(plan:ChapterPlan,knownTemporary:Set<string>){
+  const uses:{field:string;id:string}[]=actions.flatMap(field=>plan.伏笔[field].map(id=>({field,id})));
+  for(const [field,text] of Object.entries({章名:plan.章名,段:plan.段,梗概:plan.梗概,风格侧重:plan.风格侧重,出场:plan.出场.join("、"),章末钩子:plan.章末钩子})){
+    for(const id of new Set(text.match(/新[1-9]\d*/g)??[]))if(knownTemporary.has(id))uses.push({field,id});
+  }
+  return uses;
+}
 export function chapterThreads(plan:ChapterPlan,ledger:LedgerRow[]) {
   return actions.flatMap(action=>{
     const planned=plan.伏笔[action];
-    // 账本没有“计划新埋章”，新埋和推进共同记入计划推进章。
-    const inLedger=ledger.filter(r=>action==="回收"?Number(r.计划回收章)===plan.章:
-      action==="新埋"?planned.includes(r.ID)&&r.计划推进章?.includes(plan.章):
-      (!plan.伏笔.新埋.includes(r.ID)||planned.includes(r.ID))&&r.计划推进章?.includes(plan.章)).map(r=>r.ID);
-    return [...new Set([...planned,...inLedger])].map(id=>({id,action,detail:ledger.find(r=>r.ID===id)?.内容??"",
-      source:planned.includes(id)?inLedger.includes(id)?"章纲与账本":"仅章纲":"仅账本"}));
+    const inLedger=ledger.filter(r=>{
+      if(action==="回收")return r.计划回收章===plan.章;
+      if("计划埋设章" in r)return action==="新埋"?r.状态==="计划"&&r.计划埋设章===plan.章:r.计划推进章?.includes(plan.章);
+      // 旧条目用同一个推进字段记录新埋和推进，结合章纲区分。
+      return r.计划推进章?.includes(plan.章)&&(action==="新埋"?planned.includes(r.ID):!plan.伏笔.新埋.includes(r.ID)||planned.includes(r.ID));
+    }).map(r=>r.ID);
+    return [...new Set([...planned,...inLedger])].map(id=>{
+      const row=ledger.find(r=>r.ID===id);
+      return {id,action,detail:row?.内容??"",pending:row?.状态==="计划",
+        source:planned.includes(id)?inLedger.includes(id)?"章纲与账本":"仅章纲":"仅账本"};
+    });
   });
 }
 export type Kind="全书"|"部"|"卷"|"章"|"场";
@@ -43,11 +57,12 @@ export function volumeRules(body:string) {
   const limit=body.match(/(?:揭示(?:层级|上限)|只揭示|最多揭示)[^。\n]{0,25}?(L(?:\d+|∞))/)?.[1]??"";
   return {segments,limit};
 }
-export function volumeChecks(plans:ChapterPlan[],ledger:LedgerRow[],body:string,first:number,last:number) {
+export function volumeChecks(plans:ChapterPlan[],ledger:LedgerRow[],body:string,first:number,last:number,newClues:PlannedClue[]=[]) {
   const {segments}=volumeRules(body),ordered=[...plans].sort((a,b)=>a.章-b.章);
   const coverage=segments.map(s=>({name:s.name,chapters:ordered.filter(p=>p.段.trim()===s.name && p.章>=s.first && p.章<=s.last).map(p=>p.章),
     outside:ordered.filter(p=>p.段.trim()===s.name && (p.章<s.first || p.章>s.last)).map(p=>p.章)}));
-  const recovery=ledger.filter(r=>r.计划回收章!=null && r.计划回收章>=first && r.计划回收章<=last)
+  const recoveries=[...ledger,...newClues.map(c=>({ID:c.临时编号,计划回收章:c.计划回收章}))];
+  const recovery=recoveries.filter(r=>r.计划回收章!=null && r.计划回收章>=first && r.计划回收章<=last)
     .map(r=>({id:r.ID,chapter:r.计划回收章!,placed:ordered.some(p=>p.章===r.计划回收章 && p.伏笔.回收.includes(r.ID))}));
   const rhythm:string[]=[];
   for(let i=0;i<ordered.length;){

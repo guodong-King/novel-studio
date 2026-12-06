@@ -23,6 +23,7 @@ export function originScenes(k:Ledger,row:Entry){
 }
 export function hookState(row:Entry){
   const state=String(row.状态);
+  if(state==="计划")return "计划";
   return ["已埋","推进","已回收"].find(k=>state.startsWith(k))??"其它";
 }
 export function ledgerMarkdown(title:string,tables:Tables,hero="主角"){

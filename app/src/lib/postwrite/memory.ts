@@ -2,6 +2,7 @@ import { checkedYaml } from "../store/library.ts";
 import { StoreError } from "../store/paths.mjs";
 import { insertEntry,setField } from "./yaml.ts";
 import { ledgers, type MemoryItem,type Fields } from "./formats.ts";
+import { formalClueId,nextClueNumber } from "../foreshadow.ts";
 export function memoryChange(source:string,item:MemoryItem,scene:string){
   const {table,fields:f}=item;
   if(!ledgers.includes(table)||!f||!Object.values(f).every(v=>typeof v==="string"))throw new StoreError("台账条目格式不正确。");
@@ -37,8 +38,8 @@ export function memoryChange(source:string,item:MemoryItem,scene:string){
     if(f.操作==="修改")index=match(r=>r.信息===f.信息);
     else if(f.操作!=="新增")throw new StoreError("信息差操作应为新增或修改。");
   }else if(f.操作==="新增"){
-    const next=1+Math.max(0,...rows.map(r=>Number(/^F(\d+)$/.exec(r.ID)?.[1]??0)));
-    const newRow={ID:"F"+String(next).padStart(2,"0"),...fields("内容"),埋设:scene,...fields("计划回收"),状态:"已埋",变动历史:[{场景:scene,变动:"埋设"}]};
+    if(f.ID&&rows.some(r=>r.ID===f.ID))throw new StoreError(f.ID+" 已有账本条目，请使用原编号更新，不要重复新增。");
+    const newRow={ID:formalClueId(nextClueNumber(rows)),...fields("内容"),埋设:scene,...fields("计划回收"),状态:"已埋",变动历史:[{场景:scene,变动:"埋设"}]};
     return {source:insertEntry(source,[],newRow),before:null,after:newRow};
   }else{
     if(!["推进","回收","改状态"].includes(f.操作))throw new StoreError("伏笔操作不正确。");
@@ -47,6 +48,10 @@ export function memoryChange(source:string,item:MemoryItem,scene:string){
     index=match(r=>r.ID===f.ID);
     values={状态:f.新状态?.trim() || (f.操作==="回收"?"已回收":"推进")+"（"+scene+" "+f.说明+"）"};
     history={场景:scene,变动:f.操作,说明:f.说明};
+    if(rows[index].状态==="计划"){
+      if(f.操作!=="改状态" || /^(推进|已回收)/.test(values.状态))throw new StoreError(f.ID+" 仍是计划，不能直接推进或回收。请先核对实际埋设的定稿场景。");
+      if(values.状态.startsWith("已埋")){values.状态="已埋";values.埋设=scene;history.变动="埋设";}
+    }
   }
   if(index<0)return {source:insertEntry(source,[],values),before:null,after:values};
   const before=rows[index];

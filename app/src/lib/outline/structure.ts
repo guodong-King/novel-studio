@@ -1,4 +1,5 @@
 import { stringify } from "yaml";
+import { remapClueChapters } from "../foreshadow.ts";
 import { emptyScene, editSceneFields } from "../desk/format.ts";
 import { dataNames } from "../store/managed.ts";
 import { checkedYaml } from "../store/library.ts";
@@ -124,12 +125,7 @@ async function chapters(d:Draft,target:OutlineNode,cmd:Cmd) {
   }
   for(const scene of s.all.filter(n=>n.kind==="场"&&!retained.has(n)))moves.set(scene,null);
   await relocateScenes(d,moves);
-  modifyLedger(d,r=>{
-    const fields:Record<string,unknown>={};
-    if(r.计划回收章!=null)fields.计划回收章=remap(r.计划回收章);
-    if(r.计划推进章)fields.计划推进章=[...new Set(r.计划推进章.map(remap).filter(n=>n!==null))].sort((a,b)=>a-b);
-    return fields;
-  });
+  modifyLedger(d,r=>remapClueChapters(r,remap));
 }
 async function sceneAction(d:Draft,n:OutlineNode,cmd:Cmd) {
   const chapter=lookup(d.snapshot,"章"+n.chapter);editable(chapter);
@@ -209,8 +205,7 @@ async function upperAction(d:Draft,n:OutlineNode,cmd:Cmd) {
       }
       await relocateScenes(d,moves);
       for(const [f,src] of outputs)d.set(f,src);
-      modifyLedger(d,r=>({...r.计划推进章 && {计划推进章:r.计划推进章.map(i=>map.get(i)??i).sort((a,b)=>a-b)},
-        ...r.计划回收章 && {计划回收章:map.get(r.计划回收章)??r.计划回收章}}));
+      modifyLedger(d,r=>remapClueChapters(r,i=>map.get(i)??i));
     }
   }
   if(!same(mapping,s.ownership)){editable(s.tree);d.set(wholeFile,headerField(d.get(wholeFile)??"","卷所属部",mapping));}

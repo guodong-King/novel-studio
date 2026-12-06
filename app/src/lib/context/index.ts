@@ -108,7 +108,7 @@ export async function assemblePackage(id:string, req:ContextRequest, io?:Reader)
     required=[...new Set(threads.map(t=>t.id))];
     blocks.push(block(blocks.length+1,"本章章纲",[...(planFile?[planFile]:[]),memory[2]],
       (plan?stringify(plan):"本章尚无章纲。")+"\n必须包含（分配到各场节拍）：\n"+
-      (threads.map(t=>t.action+" "+t.id+" · "+t.detail+"（"+t.source+"）").join("\n")||"无计划伏笔")));
+      (threads.map(t=>t.action+" "+t.id+" · "+t.detail+"（"+t.source+(t.pending?"；尚未在正文埋设":"")+"）").join("\n")||"无计划伏笔")));
   }
   const recent = [...new Set(scenes.filter(s => s.ch < chapter).map(s => s.ch))].slice(req.options?.recent === 2 ? -2 : -3);
   const story: string[] = [], feedback: string[] = [], sources: string[] = [], feedbackFiles: string[] = [];

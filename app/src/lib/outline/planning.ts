@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { stringify } from "yaml";
+import { temporaryClueId,type PlannedClue } from "../foreshadow.ts";
+import { insertEntry } from "../postwrite/yaml.ts";
+import { checkClueBasis,checkClueRefs,parseNewClues,resolveNewClues } from "./new-clues.ts";
 import { checkedYaml } from "../store/library.ts";
 import { readText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
@@ -48,7 +51,7 @@ export function chapterTargets(s:Snapshot,n:OutlineNode,scope:Scope) {
   if(!ids.length||scope.count>ids.length)fail("可规划的未动笔章不足，请减少章数或调整范围。");
   return ids;
 }
-export function parseTable(raw:string,kind:OutlineNode["kind"],limit="") {
+export function parseTable(raw:string,kind:OutlineNode["kind"],limit="",existing?:Set<string>,prior:PlannedClue[]=[],reserved:string[]=[]) {
   const fences=[...raw.matchAll(/^\x60{3}ya?ml[ \t]*\r?\n([\s\S]*?)^\x60{3}[ \t]*\r?$/gmi)];
   if(fences.length!==1)fail("没有读到一张完整的提案表，请查看模型原文或整表重来。");
   const rows=checkedYaml(fences[0][1]).toJS();
@@ -69,11 +72,22 @@ export function parseTable(raw:string,kind:OutlineNode["kind"],limit="") {
   });
   const note=String(rows.整卷检查??rows.说明??"");
   if(kind==="卷" && !note.trim())fail("提案缺少模型的整卷检查说明，请查看原文并整表重来。");
-  return {proposals,note};
+  const clues=parseNewClues(rows.计划新伏笔===undefined?[]:rows.计划新伏笔);
+  if(clues.length&&kind!=="卷")fail("计划新伏笔请在展开章纲时提出。");
+  const previous=new Map(prior.map(c=>[c.临时编号,c]));
+  for(const c of clues){
+    const old=previous.get(c.临时编号);
+    if(old && JSON.stringify(old)!==JSON.stringify(c))fail(c.临时编号+" 已用于另一条计划。再改时请保留原计划，新增伏笔使用新的临时编号。");
+    if(!old && reserved.includes(c.临时编号))fail(c.临时编号+" 已被本方案使用过，请换一个新的临时编号。");
+  }
+  const available=new Set([...previous.keys(),...clues.map(c=>c.临时编号)]);
+  checkClueRefs(proposals.flatMap(p=>p.plan?[p.plan]:[]),available,existing,new Set([...available,...reserved]));
+  if(kind==="卷"&&existing)checkClueBasis([...proposals.map(p=>p.basis),...clues.map(c=>c.依据)],existing);
+  return {proposals,note,clues:clues.filter(c=>!previous.has(c.临时编号))};
 }
-type Revision={id:string;items:{proposal:Proposal;opinion:string}[]};
+type Revision={id:string;items:{proposal:Proposal;opinion:string}[];clues?:PlannedClue[];reserved?:string[]};
 type Setup={s:Snapshot;parent:OutlineNode;scope:Scope;allowed:number[];model:ReturnType<typeof resolveModel>;
-  blocks:ReturnType<typeof block>[];purpose:string;home:string;reviseNumbers?:number[];generated?:Proposal[];sent:boolean};
+  blocks:ReturnType<typeof block>[];purpose:string;home:string;reviseNumbers?:number[];generated?:Proposal[];priorClues:PlannedClue[];reserved:string[];original?:string;sent:boolean};
 const sessions=cache<Setup>("展开提案");
 async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choices:{model?:string;effort?:string}={},revision?:Revision){
   const parent=lookup(s,key),chapter=parent.kind==="卷";
@@ -101,6 +115,9 @@ async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choi
   let request=chapter?"为第 "+parent.n+" 卷规划 "+scope.count+" 章。可用章号："+allowed.join("、")+"；不得改写其他章。":
     "从"+parent.title+"展开为"+(parent.kind==="全书"?"部，并明确每部包含的卷号":"卷，列出各卷名称、揭示上限与分段章号表")+"。";
   let reviseNumbers:number[]|undefined;
+  const priorClues=parseNewClues(revision?.clues??[]);
+  const reserved=revision?.reserved??[];
+  if(!Array.isArray(reserved)||reserved.some(id=>typeof id!=="string"||!temporaryClueId.test(id)))fail("再改的临时编号无效，请重新预览。");
   if(revision){
     const prior=sessions.get(revision.id);
     if(prior.s!==s||prior.parent.key!==key||!prior.generated||!revision.items?.length)fail("请从这次提案里选择要再改的行。");
@@ -108,9 +125,11 @@ async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choi
       (chapter&&!allowed.includes(item.proposal.n)))fail("请在本次范围内选行并填写再改意见。");
     reviseNumbers=revision.items.map(i=>i.proposal.n);
     request+="\n本轮只返回以下编号，每个编号一行，不重做其他行：\n"+stringify(revision.items.map(i=>({编号:i.proposal.n,当前稿:i.proposal.plan??i.proposal.upper,意见:i.opinion})));
+    if(chapter)request+="\n本方案保留的计划新伏笔（可按临时编号引用，不必重复输出，不改作者的编辑）：\n"+stringify(priorClues)+
+      "\n新增条目不得复用已使用过的临时编号："+reserved.join("、")+"。";
   }
   blocks.push(block(blocks.length+1,"本次规划范围和要求",[],request));
-  return {s,parent,scope,allowed,model,blocks,purpose,home:settings.Codex专用目录,reviseNumbers,generated:undefined as Proposal[]|undefined,sent:false};
+  return {s,parent,scope,allowed,model,blocks,purpose,home:settings.Codex专用目录,reviseNumbers,priorClues,reserved,original:revision?.id,generated:undefined as Proposal[]|undefined,sent:false};
 }
 export async function previewExpansion(book:string,snapshot:string,key:string,scope:Scope,channel?:ChannelId,choices={},revision?:Revision){
   const setup=await prepare(snapshotFor(book,snapshot),key,scope,channel,choices,revision);
@@ -125,17 +144,21 @@ export function generateExpansion(book:string,id:string,job:string,signal?:Abort
     p.sent=true;
     const {text,model}=await loggedCall({book,purpose:p.purpose,...p.model,blocks:p.blocks},signal);
     try{
-      const {proposals,note}=parseTable(text,p.parent.kind,volumeRules(p.parent.body).limit);
+      const {proposals,note,clues}=parseTable(text,p.parent.kind,volumeRules(p.parent.body).limit,new Set(p.s.ledger.map(r=>r.ID)),p.priorClues,p.reserved);
       if(p.reviseNumbers && (proposals.length!==p.reviseNumbers.length||proposals.some(r=>!p.reviseNumbers!.includes(r.n))))fail("再改的编号不符。");
       if(p.parent.kind==="卷" && (proposals.some(r=>!p.allowed.includes(r.n))||(!p.reviseNumbers && proposals.length!==p.scope.count)))fail("返回的章数或章号与规划范围不符。");
-      p.generated=proposals;return {proposals,note,raw:text,model,warning:""};
+      const owner=p.original?session(book,p.original):p;
+      owner.reserved=[...new Set([...owner.reserved,...clues.map(c=>c.临时编号)])];
+      p.generated=proposals;return {proposals,note,clues,raw:text,model,warning:""};
     }catch(e){return {proposals:[],note:"",raw:text,model,warning:e instanceof StoreError?e.message:"未能读出提案，请查看原文。"};}
   },signal);
 }
 const confirmations=cache<{book:string;draft:Draft}>("写入确认");
-export function reviewExpansion(book:string,id:string,rows:Proposal[],state:State){
+export function reviewExpansion(book:string,id:string,rows:Proposal[],state:State,acceptedClues:unknown=[]){
   const p=session(book,id),{s,parent}=p,d=new Draft(s);
-  if(!p.generated||!Array.isArray(rows)||!rows.length||new Set(rows.map(r=>r.n)).size!==rows.length||!["草案","已确认"].includes(state))fail("请勾选要接受的提案，并选择写入状态。");
+  const clues=parseNewClues(acceptedClues);
+  if(clues.length&&parent.kind!=="卷")fail("只有章纲提案可以写入新伏笔。");
+  if(!p.generated||!Array.isArray(rows)||(!rows.length&&!clues.length)||new Set(rows.map(r=>r.n)).size!==rows.length||!["草案","已确认"].includes(state))fail("请勾选要接受的提案，并选择写入状态。");
   const plans=[];
   for(const row of rows){
     if(parent.kind==="卷"){
@@ -143,15 +166,19 @@ export function reviewExpansion(book:string,id:string,rows:Proposal[],state:Stat
       const existing=parent.children.find(r=>r.n===row.n);
       if(existing){editable(existing);if(existing.started)fail("已动笔章只作参照。");}
       const plan=validPlan(row.plan!,row.n,volumeRules(parent.body).limit);
-      putChapter(d,parent.n,plan,state);plans.push(plan);
+      plans.push(plan);
     }else{
       if(!row.upper||row.upper.编号!==row.n)fail("请核对部卷编号。");
       saveUpper(d,parent,row.upper as UpperPlan,state,true);
     }
   }
   if(parent.kind==="全书")assignParts(d,rows.map(r=>r.upper!));
-  const ledger=plans.length?applyPlans(d,plans):[],mapping=front(d.get(wholeFile)??"").meta.卷所属部??{};
-  return {token:confirmations.add({book,draft:d}),ledger,mapping,files:[...d.changes.keys()],count:rows.length};
+  if(parent.kind==="卷")checkClueBasis([...rows.map(r=>r.basis??""),...clues.map(c=>c.依据)],new Set(s.ledger.map(r=>r.ID)));
+  const {resolved,additions}=resolveNewClues(plans,clues,s.ledger,p.reserved);
+  for(const plan of resolved)putChapter(d,parent.n,plan,state);
+  const ledger=resolved.length?applyPlans(d,resolved):[],mapping=front(d.get(wholeFile)??"").meta.卷所属部??{};
+  for(const {row} of additions)d.set(ledgerFile,insertEntry(d.get(ledgerFile)??"[]\n",[],row));
+  return {token:confirmations.add({book,draft:d}),ledger,additions,mapping,files:[...d.changes.keys()],count:rows.length};
 }
 export async function commitExpansion(book:string,token:string){
   const entry=confirmations.get(token);if(entry.book!==book)fail("这不是本作品的确认单。");

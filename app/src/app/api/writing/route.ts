@@ -91,7 +91,7 @@ async function action(req: Request) {
     case "expandPreview":return previewExpansion(book,inputText(b.snapshot),inputText(b.key),b.scope as Scope,subscriptionChoice(b.channel),
       {model:inputText(b.model,""),effort:inputText(b.effort,"")},b.revise as Parameters<typeof previewExpansion>[6]);
     case "expandSend":return generateExpansion(book,inputText(b.id),jobId(),req.signal);
-    case "expandReview":return reviewExpansion(book,inputText(b.id),b.rows as Proposal[],b.state as State);
+    case "expandReview":return reviewExpansion(book,inputText(b.id),b.rows as Proposal[],b.state as State,b.clues);
     case "expandCommit":await commitExpansion(book,inputText(b.token));return openOutline(book);
     case "hintPreview": {
       if (!Array.isArray(b.levels) || !b.levels.every(l=>typeof l==="string")) throw new StoreError("请选择起草层级。");

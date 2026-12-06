@@ -1,9 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect,useState } from "react";
 import { actions,list,roles,type ChapterPlan } from "../lib/outline/fields";
 
 function Names({label,values,onChange}:{label:string;values:string[];onChange:(v:string[])=>void}){
   const [text,set]=useState(values.join("、"));
+  useEffect(()=>{set(current=>list(current).join("、")===values.join("、")?current:values.join("、"));},[values]);
   return <label>{label}<input value={text} placeholder="多项用顿号隔开" onChange={e=>{set(e.target.value);onChange(list(e.target.value));}}/></label>;
 }
 export function ChapterFields({plan,onChange,readOnly=false}:{plan:ChapterPlan;onChange:(p:ChapterPlan)=>void;readOnly?:boolean}){
