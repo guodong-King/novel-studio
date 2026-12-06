@@ -1,3 +1,5 @@
+import { pendingBlind } from "../../../../lib/desk/blind";
+import { blindProgress } from "../../../../lib/desk/blind-records";
 import { WritingDesk } from "../../../../components/writing-desk";
 import { bookView } from "../../../../lib/book-view";
 import { deskIndex, getScene } from "../../../../lib/desk";
@@ -13,6 +15,6 @@ export default async function Desk({params,searchParams}:{params:Promise<{id:str
   const preferred=preferredChannel(settings,meta);
   return <WritingDesk key={id+"/"+chapter+"/"+scene?.id} book={id} title={title} chapters={chapters} chapter={chapter} initial={scene?await getScene(id,scene.id):null}
     codexModel={preferred==="codex"&&meta.写作型号?String(meta.写作型号):settings.Codex型号}
-    preferred={preferred}/>;
+    preferred={preferred} progress={await blindProgress(id)} blind={scene?await pendingBlind(id,scene.id):null}/>;
 }
 

@@ -15,7 +15,13 @@ import { findSceneFile } from "../desk/scene-file.ts";
 import { requireReview, reviewBase, type ReviewBase } from "../desk/review.ts";
 import { currentFeedback } from "../desk/feedback.ts";
 
+import { allocate, resolveBudget, type Mode } from "./budget.ts";
+import { contextMode,readSettings,resolveModel,type Settings } from "../model/settings.ts";
+import { payload } from "./payload.ts";
+import { retrieve,type Recall } from "./retrieval.ts";
+
 export interface ContextRequest {
+  mode?:Mode;
   purpose: Purpose; chapter: number; sceneId?: string; options?: { recent?: number; extra?: string; reopen?:boolean; restored?:string[]; whole?:boolean };
 }
 type Reader = { readText: typeof readText; listDir: typeof listDir };
@@ -43,7 +49,7 @@ function firstSections(text: string) {
 export async function assembleContext(id: string, req: ContextRequest, io?: Reader): Promise<Block[]> {
   return (await assemblePackage(id,req,io)).blocks;
 }
-export const assemblePackage=inBookContext(async function (id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[];isolation?:Isolation;truthGuard?:{current:unknown;table:string|null}}> {
+const fullPackage=inBookContext(async function (id:string, req:ContextRequest, io?:Reader):Promise<{blocks:Block[];base?:ReviewBase;required?:string[];isolation?:Isolation;truthGuard?:{current:unknown;table:string|null};targetSource?:string}> {
   const block=scopedBlock(id);
   const reader = scopedReader(id, io);
   const { read, list } = reader;
@@ -70,7 +76,7 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
         for(const source of new Set(matches?.length?matches:[b.sources.join("、") || b.name]))isolation.hits.push({...hit,source});
       }
     }
-    return {blocks,base,required,isolation,truthGuard};
+    return {blocks,base,required,isolation,truthGuard,targetSource};
   }
   async function addFiles(name: string, sources: string[], transform = (text: string, _file: string) => text) {
     const texts = await Promise.all(sources.map(async f => transform(await read(f), f)));
@@ -80,6 +86,7 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   }
   await addFiles("通用写作规则", ["_shared/通用写作规则.md"]);
   await addFiles("本书风格画像", [root + "风格/风格画像.md"]);
+  let targetSource:string|undefined;
   let base:ReviewBase|undefined, editTask:{file:string;text:string}|undefined;
   if(review){
     const file=await findSceneFile(id,req.sceneId??"",list);
@@ -171,9 +178,10 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   let targetFile = "", beat = "", title = "";
   for (const scene of scenes) {
     if (selected?.sealedVolumes.has(Number(scene.volume.slice(1,-1))) || scene.ch < chapter && !recent.includes(scene.ch)) continue;
-    const parsed = sceneParts(await read(scene.file));
+    const source=await read(scene.file);
+    const parsed=sceneParts(source);
     if (scene.id === req.sceneId) {
-      targetFile = scene.file;
+      targetFile = scene.file;targetSource=source;
       title = String(parsed.doc.get("标题") ?? "");
       beat = String(parsed.doc.get("节拍") ?? "");
     }
@@ -198,5 +206,15 @@ export const assemblePackage=inBookContext(async function (id:string, req:Contex
   blocks.push(block(blocks.length+1, beats ? "本章起草要求" : "本场景节拍与本次指令", targetFile ? [targetFile] : [],
     instruction + (req.options?.extra ? "\n" + req.options.extra : "")));
   return finish();
+});
+export const assemblePackage=inBookContext(async function(book:string,req:ContextRequest,io?:Reader,options:{settings?:Settings;window?:number;recall?:Recall}={}){
+  const assembled=await fullPackage(book,req,io);
+  const settings=options.settings??await readSettings();
+  const meta=checkedYaml(await scopedReader(book,io).read(bookRoot(book)+"/book.yaml")).toJS();
+  const mode=req.purpose==="反馈结果"?"全量":contextMode(settings,meta,req.mode);
+  const budget=resolveBudget(settings.检索设置,options.window??resolveModel(settings,req.purpose,meta).window,payload(assembled.blocks),mode);
+  if(budget.effective==="全量")return {...assembled,budget,blocks:assembled.blocks.map(b=>({...b,reason:"全量模式，沿用原有「"+b.name+"」资料"}))};
+  const chosen=await retrieve(book,req,meta,assembled.blocks,assembled.isolation,settings.检索设置.召回助手?options.recall:undefined);
+  return {...assembled,...chosen,budget,blocks:allocate(chosen.blocks,budget)};
 });
 

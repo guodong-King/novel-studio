@@ -8,7 +8,7 @@ export const purposeDefaults = {正文:"high",章摘要:"medium",卷摘要:"medi
 export type EffortSettings = Record<keyof typeof purposeDefaults,Effort>;
 export function effortPurpose(purpose:string):keyof EffortSettings {
   if(purpose==="章摘要"||purpose==="卷摘要"||purpose==="部快照"||purpose==="全书梗概")return purpose;
-  if(purpose==="场景摘要")return "抽取";
+  if(purpose==="场景摘要" || purpose==="召回助手")return "抽取";
   if(purpose==="影响分析" || purpose==="方案生成" || purpose==="人物推演" || purpose==="反套路检查" || purpose==="结构评估" || purpose==="收敛")return purpose;
   if(purpose==="生成正文")return "正文";
   if(purpose==="起草节拍")return "节拍";

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { loggedCall,exclusive } from "../model/index.ts";
+import { summaryAllowance } from "../summaries/context.ts";
+import { bookMetadata } from "../manuscript.ts";
 import { readSettings,resolveModel } from "../model/settings.ts";
 import { channelNames,type ChannelId } from "../model/channel-info.ts";
 import { writingAccount } from "../model/codex-account.ts";
@@ -40,13 +42,14 @@ function take<T extends {book:string}>(entries:Map<string,{at:number;value:T}>,b
 }
 export async function previewRoom(book:string,file:string,version:string,input:RunInput,choice:Choice={},second:Choice={}){
   const open=await openSession(book,file);writable(open,version);
-  const context=await assembleRoom(book,open.session,input,open.path),settings=await readSettings();
-  const model=resolveModel(settings,input.tool,context.meta,choice.channel,choice);
+  const [meta,settings]=await Promise.all([bookMetadata(book),readSettings()]);
+  const model=resolveModel(settings,input.tool,meta,choice.channel,choice);
   const models=[model];
   if(input.dual){
     if(input.tool!=="方案生成" || !["claude","codex"].includes(model.channel))throw new StoreError("两组方案请从 Claude 或 Codex 订阅通道开始。");
-    models.push(resolveModel(settings,input.tool,context.meta,model.channel==="claude"?"codex":"claude",second));
+    models.push(resolveModel(settings,input.tool,meta,model.channel==="claude"?"codex":"claude",second));
   }
+  const context=await assembleRoom(book,open.session,input,open.path,summaryAllowance(settings.检索设置,Math.min(...models.map(m=>m.window))));
   const notice=models.some(m=>m.channel==="codex")?(await writingAccount(settings.Codex专用目录)).notice:"";
   const id=memory(previews,{book,open,input,context,models,home:settings.Codex专用目录});
   return {id,blocks:context.blocks,...model,notice,models,report:context.report};

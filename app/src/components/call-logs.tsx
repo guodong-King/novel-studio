@@ -13,6 +13,8 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
       <p>{new Date(log.time).toLocaleString("zh-CN")} · {channelNames[log.channel]}
         {" · "}{log.model}{log.effort && " · 思考深度："+effortNames[log.effort]} · {log.error ? "失败" : "成功"} · {(log.durationMs/1000).toFixed(1)} 秒</p>
       <p>发送 {log.usage.发送字数} 字，返回 {log.usage.返回字数} 字</p>
+      {log.budget && <><p>上下文模式：{log.budget.mode}（实际{log.budget.effective}） · 预算 {log.budget.limit} token · 全量 {log.budget.fullChars} 字</p>
+        <details><summary>落选清单（{log.excluded?.length??0}）</summary>{log.excluded?.map(b=><p key={b.number}>{b.name} · {b.reason} · {b.omission}</p>)}</details></>}
       {log.isolationNotes?.map(note=><p className="notice" key={note}>{note}</p>)}
       {log.error && <p className="notice">{log.error}</p>}
       {log.channel==="codex" && <div className="hint">
@@ -29,7 +31,7 @@ export async function CallLogs({book,base,logKey}:{book:string;base:string;logKe
         <p>运行目录：{log.meta.cwd ? log.meta.cwd + "（空目录）" : "未启动"}</p>
         {log.meta.argv.includes("--system-prompt-file") && <p>系统提示：已替换为本系统的写作指令</p>}</div>}
       <h3>发送的资料</h3><ol>{log.blocks.map(b=><li key={b.number} value={b.number}>{b.name} · {b.selected?"已勾选":"未发送"} · {b.chars} 字 · 约 {b.tokens} token
-        <small className="block-source">{b.sources.join("、") || "本次指令"}</small></li>)}</ol>
+        {b.reason && <small>入选理由：{b.reason}</small>}<small className="block-source">{b.sources.join("、") || "本次指令"}</small></li>)}</ol>
       {field("系统提示全文",log.system)}{field("标准输入全文",log.input)}{field("解析出的正文",log.text)}
       {field("启动参数",JSON.stringify(log.meta.argv,null,2))}{field("启动信息",JSON.stringify(x ?? init,null,2))}
       {field("用量",JSON.stringify(log.usage,null,2))}{field("原始输出",log.channel==="claude" ?

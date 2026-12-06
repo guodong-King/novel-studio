@@ -8,7 +8,7 @@ import { readText } from "../store/index.ts";
 import { StoreError } from "../store/paths.mjs";
 import { openSession } from "../ideation/sessions.ts";
 import { materialFiles } from "../context/materials.ts";
-import { summaryContext } from "../summaries/context.ts";
+import { summaryContext,summaryAllowance } from "../summaries/context.ts";
 import { scopedReader, fillTemplate } from "../context/index.ts";
 import { scopedBlock,inBookContext } from "../context/scope.ts";
 import type { block } from "../context/payload.ts";
@@ -110,7 +110,7 @@ async function prepare(s:Snapshot,key:string,scope:Scope,channel?:ChannelId,choi
   await append("全书、部与卷大纲",plans);
   await append("设定全文（含谜团各层真相）",await materialFiles(io,s.root+"/设定",true,true));
   if(s.sources.get(ledgerFile)!=null)await append("伏笔账本与计划",[s.root+"/"+ledgerFile]);
-  if(Number(meta.记忆版本)===3)blocks.push((await summaryContext(s,meta,{part:parent.part,planning:true},blocks.length+1)).block);
+  if(Number(meta.记忆版本)===3)blocks.push((await summaryContext(s,meta,{part:parent.part,planning:true,allowance:summaryAllowance(settings.检索设置,model.window)},blocks.length+1)).block);
   else await append("全部场景摘要（不含正文）",[s.root+"/记忆/场景摘要.yaml"]);
   const written=s.all.filter(n=>n.kind==="章"&&n.started);
   blocks.push(block(blocks.length+1,"已动笔的章纲（只作前文参照）",[...new Set(written.map(n=>s.root+"/"+n.file))],stringify(written.map(n=>n.plan))));

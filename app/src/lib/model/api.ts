@@ -28,7 +28,7 @@ export function messagesApi(send: typeof fetch = fetch): Channel {
         const response = await send("https://api.anthropic.com/v1/messages", {
           method: "POST", signal, redirect: "error", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
           body: JSON.stringify({ model: aliases[call.model] ?? call.model, max_tokens: 8192,
-            system: call.system, messages: [{ role: "user", content }] }),
+            ...(call.purpose==="召回助手"?{output_config:{effort:"low"}}:{}),system: call.system, messages: [{ role: "user", content }] }),
         });
         meta.raw = (await response.text()).replaceAll(key, "〔已隐藏〕");
         if (!response.ok) throw new Error(String(response.status) + " " + meta.raw);

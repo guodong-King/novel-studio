@@ -1,13 +1,17 @@
+import type { Group } from "./budget.ts";
 export type Purpose = "生成正文" | "起草节拍" | "局部修改" | "反馈结果";
 export interface Block {
+  reason?:string; omission?:string; group?:Group; protected?:boolean; trimRank?:number; age?:number; example?:string;
   required?:boolean; summaryNotes?:string[]; staleSummaries?:string[];
   number: number; name: string; sources: string[]; text: string; chars: number; tokens: number; selected: boolean; missing: string[];
 }
 export function chars(text: string) { return Array.from(text).length; }
-export function estimate(text: string) {
+// 用四分之一 token 为整数单位。这样多个块合并时只在实际消息边界取整。
+export function tokenQuarters(text:string,length=chars(text)){
   const ascii = text.match(/[\x00-\x7f]/g)?.length ?? 0;
-  return Math.ceil(chars(text) - ascii + ascii / 4);
+  return length*4-ascii*3;
 }
+export function estimate(text:string){return Math.ceil(tokenQuarters(text)/4);}
 export function block(number: number, name: string, sources: string[], content: string, missing: string[] = []): Block {
   const text = number === 1 ? content : `==== 第${number}块：${name}（来源：${sources.join("、") || "本次指令"}）====\n${content}`;
   return { number, name, sources, text, chars: chars(text), tokens: estimate(text), selected: true, missing };

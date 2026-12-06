@@ -6,6 +6,7 @@ import { writing, useModelTask } from "./model-task";
 import { channelNames, effortNames, effortOptions, codexTestModel, type EffortSettings, type Effort } from "../lib/model/channel-info";
 
 export function ModelSettings({initial}:{initial:Settings}) {
+  const [extraModel,setExtraModel]=useState("");
   const [s,set] = useState(initial);
   const job = useModelTask(), router = useRouter();
   function change<K extends keyof Settings>(key:K,value:Settings[K]) { set(old => ({...old,[key]:value})); }
@@ -20,6 +21,16 @@ export function ModelSettings({initial}:{initial:Settings}) {
     <form className="settings-form" onSubmit={e=>{e.preventDefault();void job.work(async()=>{
       await writing({action:"saveSettings",settings:s}); job.setMessage("设置已保存。");router.refresh();
     });}}>
+      <h3>上下文与检索</h3>
+      <label>默认模式<select value={s.检索设置.模式} onChange={e=>change("检索设置",{...s.检索设置,模式:e.target.value as Settings["检索设置"]["模式"]})}>{["全量","检索","自动"].map(m=><option key={m}>{m}</option>)}</select></label>
+      <p>自动模式只在全量放不下时改用检索。作品资料的「检索设置 → 模式」可覆盖这里的默认值。</p>
+      <label>用于输入资料的比例（%）<input required type="number" min="1" max="100" value={s.检索设置.预算比例} onChange={e=>change("检索设置",{...s.检索设置,预算比例:Number(e.target.value)})}/></label>
+      <p>按中文每字 1 个、英文和空格等每 4 个字符 1 个估算 token。常驻资料先计入总量，其余按份额分配，没用完的留给前情。</p>
+      <details><summary>调整各块份额（合计 100%）</summary>{Object.entries(s.检索设置.份额).map(([k,v])=><label key={k}>{k}（%）<input required type="number" min="0" max="100" value={v} onChange={e=>change("检索设置",{...s.检索设置,份额:{...s.检索设置.份额,[k]:Number(e.target.value)}})}/></label>)}</details>
+      <label className="check-row"><input type="checkbox" checked={s.检索设置.召回助手} onChange={e=>change("检索设置",{...s.检索设置,召回助手:e.target.checked})}/>检索时调用召回助手（预览前使用抽取型号、低思考深度一次）</label>
+      <details><summary>各型号的上下文容量</summary>{[...new Set([...Object.keys(s.上下文窗口),s.Codex抽取型号,...Object.values(s.用途型号).flatMap(Object.values).filter(Boolean)])].map(m=><label key={m}>{m}<input required min="1" type="number" value={s.上下文窗口[m]??200000} onChange={e=>change("上下文窗口",{...s.上下文窗口,[m]:Number(e.target.value)})}/></label>)}
+        <label>其他型号<input value={extraModel} placeholder="例如作品单独指定的型号" onChange={e=>setExtraModel(e.target.value)}/></label>
+        <button type="button" disabled={!extraModel.trim()} onClick={()=>{const key=extraModel.trim();change("上下文窗口",{...s.上下文窗口,[key]:s.上下文窗口[key]??200000});setExtraModel("");}}>添加型号容量</button></details>
       <label>默认通道<select value={s.通道} onChange={e=>change("通道",e.target.value as Settings["通道"])}>
         {Object.values(channelNames).map(n=><option key={n}>{n}</option>)}</select></label>
       <p className="muted">作品资料中指定的通道和写作型号优先。</p>

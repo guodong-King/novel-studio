@@ -17,7 +17,7 @@ import { sceneStatus,statusText,type CastState } from "../entities/status.ts";
 
 export const sharedRules="_shared/通用写作规则.md";
 export type Redraft={rows:string[];scope:Scope;target:string};
-export type PostRequest={purpose:PostPurpose;chapter:number;sceneId?:string;redraft?:Redraft};
+export type PostRequest={mode?:import("../context/budget.ts").Mode;purpose:PostPurpose;chapter:number;sceneId?:string;redraft?:Redraft};
 export const postContext=inBookContext(async function (book:string,req:PostRequest,storage?:Parameters<typeof scopedReader>[1]){
   const block=scopedBlock(book);
   const io=scopedReader(book,storage);

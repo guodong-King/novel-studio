@@ -5,22 +5,22 @@ import { readText } from "../store/index.ts";
 import { factsAtScene,namesOf,resolveEntity,type Entity } from "./facts.ts";
 
 export type CastState={name:string;groups:string[];fields:{name:string;value:string}[]};
-type Options={book:string;scene:string;sceneFile:string;beat:string;body?:string;meta:Record<string,unknown>;read?:typeof readText};
-export async function sceneStatus({book,scene,sceneFile,beat,body="",meta,read=readText}:Options) {
+type Options={book:string;scene:string;sceneFile:string;beat:string;body?:string;castNames?:string[];meta:Record<string,unknown>;read?:typeof readText};
+export async function sceneStatus({book,scene,sceneFile,beat,body="",castNames,meta,read=readText}:Options) {
   const root=bookRoot(book)+"/",index=sceneFile.slice(0,sceneFile.lastIndexOf("/"))+"/_章节.yaml";
   const entityFile=root+"记忆/实体.yaml",factFile=root+"记忆/事实.yaml";
   const sources=[root+"book.yaml",index,sceneFile,entityFile,factFile];
   const [entities,facts,chapter]=await Promise.all([entityFile,factFile,index].map(async f=>checkedYaml(await read(f)).toJS()));
   const cast=new Map<string,Entity>();
-  const declared=list(chapter.章节?.find((c:{章:number})=>Number(c.章)===Number(scene.split("-")[0]))?.出场);
+  const declared=castNames?[...castNames]:list(chapter.章节?.find((c:{章:number})=>Number(c.章)===Number(scene.split("-")[0]))?.出场);
   const pov=scenePov(beat);
-  if(pov && !(entities as Entity[]).some(e=>namesOf(e).some(n=>pov.includes(n))))declared.push(pov);
+  if(!castNames && pov && !(entities as Entity[]).some(e=>namesOf(e).some(n=>pov.includes(n))))declared.push(pov);
   for(const name of declared){
     const person=resolveEntity(entities,name)??{名称:name,类型:"人物",别名:[]};
     if(person.类型==="人物")cast.set(person.名称,person);
   }
   for(const e of entities as Entity[]){
-    if(e.类型==="人物" && namesOf(e).some(n=>beat.includes(n)||body.includes(n)))cast.set(e.名称,e);
+    if(!castNames && e.类型==="人物" && namesOf(e).some(n=>beat.includes(n)||body.includes(n)))cast.set(e.名称,e);
   }
   const states:CastState[]=[],definitions=Object.entries(meta.状态字段??{});
   const previous=factsAtScene(facts,scene,undefined,"before");

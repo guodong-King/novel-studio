@@ -6,13 +6,31 @@ import { channelNames, type ChannelId, type Effort } from "./types.ts";
 import { codexTestModel, codexWritingModel, purposeDefaults, effortPurpose, effortOptions, type EffortSettings } from "./channel-info.ts";
 import { defaultWritingHome, writingHomePath } from "../store/codex-home.ts";
 
+import { defaultPolicy, modes, shares, type Policy, type Mode } from "../context/budget.ts";
+
+export function contextMode(settings:Settings,meta:Record<string,unknown>,temporary?:string):Mode{
+  const book=(meta.检索设置 as {模式?:string}|undefined)?.模式;
+  const mode=temporary || book || settings.检索设置.模式;
+  if(!modes.includes(mode as Mode))throw new StoreError("上下文模式请选择全量、检索或自动。");
+  return mode as Mode;
+}
+function validatePolicy(value:Policy){
+  if(!value || !modes.includes(value.模式) || typeof value.召回助手!=="boolean" || !Number.isInteger(value.预算比例) || value.预算比例<1 || value.预算比例>100)
+    throw new StoreError("请选择上下文模式，预算比例请填写 1～100 的整数。");
+  const values=Object.keys(shares).map(k=>value.份额?.[k as keyof typeof shares]);
+  if(!values.every(n=>Number.isInteger(n)&&n>=0&&n<=100)||values.reduce((s,n)=>s+n,0)!==100)
+    throw new StoreError("各块份额应为非负整百分数，合计必须为 100%。");
+  return value;
+}
 export interface Settings {
+  检索设置:Policy;盲评切换日期?:string;
   通道: typeof channelNames[ChannelId]; 正文模型: string; 节拍模型: string; 抽取模型: string; Codex抽取型号:string;
   用途型号:Record<"claude"|"codex",{规则回写:string;按章审校:string}>;
   Codex型号: string; 思考深度:Record<"claude"|"codex",EffortSettings>; Codex超时秒: number; Codex专用目录: string;
   上下文窗口: Record<string, number>; 生成超时秒: number; 测试超时秒: number;
 }
 export const defaults: Settings = {
+  检索设置: defaultPolicy,
   通道: "Claude 订阅", 正文模型: "opus", 节拍模型: "opus", 抽取模型: "sonnet", Codex抽取型号:codexTestModel,
   用途型号:{claude:{规则回写:"",按章审校:""},codex:{规则回写:"",按章审校:""}},
   Codex型号: codexWritingModel, 思考深度:{claude:{...purposeDefaults},codex:{...purposeDefaults}}, Codex超时秒: 600, Codex专用目录: defaultWritingHome(),
@@ -46,7 +64,7 @@ export function validateSettings(data: Settings): Settings {
   const { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex超时秒 } = data;
   const directory = data.Codex专用目录 ?? defaultWritingHome();
   if (typeof directory !== "string") throw new StoreError("写作专用目录应为文件夹的完整路径。");
-  return { 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex抽取型号:data.Codex抽取型号, 用途型号:purposeModels, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
+  return { ...(data.盲评切换日期?{盲评切换日期:data.盲评切换日期}:{}),检索设置:validatePolicy(data.检索设置??defaultPolicy), 通道, 正文模型, 节拍模型, 抽取模型, 上下文窗口, 生成超时秒, 测试超时秒, Codex型号, Codex抽取型号:data.Codex抽取型号, 用途型号:purposeModels, Codex超时秒, 思考深度:depths, Codex专用目录:directory };
 }
 export async function readSettings() {
   let source;
@@ -54,6 +72,7 @@ export async function readSettings() {
   catch (err) { if (err instanceof Error && hasCode(err.cause, "ENOENT")) return structuredClone(defaults); throw err; }
   const saved=checkedYaml(source).toJS()??{};
   const merged={...defaults,...saved};
+  if(saved.上下文窗口 && typeof saved.上下文窗口==="object" && !Array.isArray(saved.上下文窗口))merged.上下文窗口={...defaults.上下文窗口,...saved.上下文窗口};
   if(!saved.思考深度 && saved.Codex推理档位){
     merged.思考深度={claude:{...purposeDefaults},codex:Object.fromEntries(Object.keys(purposeDefaults).map(k=>[k,k==="测试"?"low":saved.Codex推理档位]))};
   }

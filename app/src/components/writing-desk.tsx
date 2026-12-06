@@ -11,6 +11,8 @@ import type { Purpose } from "../lib/context/payload";
 import { splitCandidate } from "../lib/desk/sections";
 import { channelNames, effortNames, effortOptions, type ChannelId } from "../lib/model/channel-info";
 
+import { BlindReview } from "./blind-review";
+import { BlindProgress,type Progress } from "./blind-progress";
 import { ChangeList, FeedbackForm, ReportEditor, type ChangeSet, type Report } from "./scene-review";
 import {parseResult} from "../lib/desk/proposals";
 import { parseFeedback } from "../lib/desk/feedback";
@@ -19,7 +21,8 @@ import { AnnotatedBody, AnnotationList, type AnnotationJump } from "./annotation
 
 type Scene = Awaited<ReturnType<typeof getScene>>;
 type Index = Awaited<ReturnType<typeof deskIndex>>;
-export function WritingDesk({book,title,chapters,chapter,initial,preferred,codexModel}:{book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId;codexModel:string}) {
+export function WritingDesk({book,title,chapters,chapter,initial,preferred,codexModel,blind,progress}:{blind:{id:string;甲:string;乙:string}|null;progress:Progress;book:string;title:string;chapters:Index;chapter:number;initial:Scene|null;preferred:ChannelId;codexModel:string}) {
+  const [mode,setMode]=useState("");
   const [channel,setChannel]=useState(""),[model,setModel]=useState(""),[effort,setEffort]=useState("");
   const [reopen,setReopen]=useState(false),[changes,setChanges]=useState<ChangeSet|null>(null);
   const [report,setReport]=useState<Report|null>(null);
@@ -36,7 +39,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
   const refreshScene=async()=>{if(scene){const s:Scene=await act({action:"scene",sceneId:scene.id});setScene(s);setBeat(s.beat);}};
   const go=(ch:number,id?:string)=>router.push(desk+"?chapter="+ch+(id?"&scene="+encodeURIComponent(id):""));
   const preview=(why:Purpose,n=3,restored:string[]=[],whole=false)=>void job.work(async()=>{
-    setView(await act({action:"preview",restored,whole,channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
+    setView(await act({action:"preview",mode,previousId:view?.id,restored,whole,channel,effort,model,purpose:why,chapter:why==="起草节拍"?target:chapter,
       sceneId:why==="起草节拍"?undefined:scene?.id,reopen,extra:why==="起草节拍"?extra:"",recent:n}));
     setRecent(n);setPurpose(why);
   });
@@ -100,13 +103,14 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
     <nav className="desk-nav"><a href={"/books/"+book}>← 作品页</a><a href={"/books/"+book+"/logs"}>调用日志</a></nav>
     <div className="shelf-heading"><div><h1>《{title}》写作台</h1><p>当前场景　{scene?scene.id+"　"+scene.title:"第 "+chapter+" 章 · 尚未选择场景"}</p></div>
       {scene && <span className="status">{scene.status}</span>}</div>
-    {!view && !report && <div className="model-choices"><label>本次写作通道<select value={channel} disabled={job.busy} onChange={e=>{setChannel(e.target.value);setModel("");setEffort("");}}>
+    {!view && !report && <div className="model-choices"><label>本次上下文<select value={mode} onChange={e=>setMode(e.target.value)}><option value="">沿用作品或全局设置</option>{["全量","检索","自动"].map(m=><option key={m}>{m}</option>)}</select></label><label>本次写作通道<select value={channel} disabled={job.busy} onChange={e=>{setChannel(e.target.value);setModel("");setEffort("");}}>
       <option value="">沿用默认（{channelNames[preferred]}）</option><option value="claude">Claude 订阅</option><option value="codex">Codex 订阅</option>
     </select></label><label>本次型号<input value={model} placeholder="按作品与用途设置" onChange={e=>{setModel(e.target.value);setEffort("");}}/></label>
     <label>本次思考深度<select disabled={!available.length} value={effort} onChange={e=>setEffort(e.target.value)}>
       <option value="">{available.length?"按作品与用途设置":"通道不提供"}</option>{available.map(e=><option key={e} value={e}>{effortNames[e]}</option>)}</select></label></div>}
     {job.progress}{job.message && <p className="hint" role="status">{job.message}</p>}
     {view && <ContextPreview key={view.id} book={book} restore={(levels,whole)=>preview(purpose,recent,levels,whole)} readOnly={purpose==="生成正文"&&!canWrite} view={view} busy={job.busy} recent={recent} send={submit} close={()=>setView(null)} shorten={()=>preview(purpose,2,view.isolation?.restored,view.isolation?.whole)}/>}
+    {!view && !report && <BlindProgress book={book} value={progress}/>}
     {report && <ReportEditor report={report} busy={job.busy} cancel={()=>setReport(null)} confirm={(rows,replace)=>void job.work(async()=>{
       await act({action:"approve",sceneId:scene!.id,base:report.base,rows,replace,confirmed:true});setReport(null);setChanges(null);setReopen(false);await refreshScene();router.refresh();job.setMessage("已写入反馈结果，场景已通过。");
     })}/>}
@@ -145,6 +149,7 @@ export function WritingDesk({book,title,chapters,chapter,initial,preferred,codex
         <div><button className="primary" disabled={job.busy || !canWrite} onClick={()=>preview("生成正文")}>{scene.drafts.length?"再生成一版":"生成"}</button>
           {!canWrite && <button disabled={job.busy} onClick={()=>preview("生成正文")}>仅预览正文上下文</button>}
           {!canWrite && scene.status!=="已通过" && <p className="muted">先确认本场节拍，再生成候选版本。</p>}</div>
+        <BlindReview book={book} scene={scene.id} channel={channel} model={model} effort={effort} initial={blind} enabled={!!canWrite||scene.status==="已通过"} retest={scene.status==="已通过"} refresh={refreshScene}/>
         {scene.drafts.length>0 && <><h3>候选版本</h3><label>查看版本<select value={picked} onChange={e=>{setPicked(e.target.value);if(e.target.value===other)setOther("");}}>
           {scene.drafts.map((v,i)=><option key={v.name} value={v.name}>版本 {scene.drafts.length-i} · {origin(v)} · {v.name.slice(11,19).replaceAll("-",":")}（世界时）</option>)}</select></label>
           {scene.drafts.length>1 && <label>并排对比<select value={other} onChange={e=>setOther(e.target.value)}><option value="">不对比</option>

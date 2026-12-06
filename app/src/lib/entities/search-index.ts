@@ -27,12 +27,8 @@ function searchRegions(file:string,raw:string){
     return {scene,regions};
 }
 
-// 以码点表示相邻两字，标点和引号也可作为普通字检索。
-function bigrams(text:string){
-  const chars=Array.from(text),tokens:string[]=[];
-  for(let i=1;i<chars.length;i++)tokens.push("u"+chars[i-1].codePointAt(0)!.toString(16)+"x"+chars[i].codePointAt(0)!.toString(16));
-  return tokens.join(" ");
-}
+import { bigrams } from "./bigrams.ts";
+import { indexSections,indexableSetting } from "./setting-sections.ts";
 const folders=["正文","设定","大纲","风格","构思","记忆"];
 async function searchableFiles(book:string){
   const root=bookRoot(book),files=new Map<string,string>();
@@ -60,6 +56,7 @@ function updateIndex(db:DatabaseSync,book:string,files:Map<string,string>){
     const byFile=new Map(previous.map(r=>[String(r.file),r]));
     const entitySource=files.get("记忆/实体.yaml");
     const entities:Entity[]=entitySource?checkedYaml(entitySource).toJS():[];
+    indexSections(db,book,new Map([...files].filter(([f])=>indexableSetting(f))),entities);
     const newNames=(entitySource??"")!==(byFile.get("记忆/实体.yaml")?.raw??"");
     const clearNames=db.prepare("DELETE FROM appearances WHERE doc=?");
     const clearText=db.prepare("DELETE FROM bigram_text WHERE rowid=?");

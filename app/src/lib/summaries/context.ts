@@ -1,10 +1,12 @@
-import { chars, type Block } from "../context/payload.ts";
+import { chars,estimate, type Block } from "../context/payload.ts";
 import { scopedBlock } from "../context/scope.ts";
 import { StoreError } from "../store/paths.mjs";
 import { type Snapshot, planningOutline } from "../outline/tree.ts";
 import { summaryShelf, type SummaryRecord, type SummaryUnit } from "./catalog.ts";
 
-type Options={part:number;planning?:boolean;volumes?:number[];chapter?:number};
+import type { Policy } from "../context/budget.ts";
+export const summaryAllowance=(policy:Policy,window:number)=>Math.floor(window*policy.预算比例*policy.份额.摘要层/10000);
+type Options={allowance?:number;part:number;planning?:boolean;volumes?:number[];chapter?:number};
 export async function summaryContext(s:Snapshot,meta:Record<string,unknown>,opts:Options,number:number){
   const shelf=summaryShelf(s),sections:{unit:SummaryUnit;record:SummaryRecord}[]=[];
   const replacements:string[]=[],sealed=new Set<number>(),covered=new Set<string>();
@@ -30,11 +32,12 @@ export async function summaryContext(s:Snapshot,meta:Record<string,unknown>,opts
     if(r)scenes.push({unit:u,record:r});
   }
   if(opts.planning){
-    const limit=Number(meta.场景摘要替换阈值??12000);
+    const limit=Number(meta.场景摘要替换阈值??Number.MAX_SAFE_INTEGER);
     if(!Number.isSafeInteger(limit)||limit<1)throw new StoreError("请在作品资料的「场景摘要替换阈值」填写正整数字数。");
     const size=scenes.reduce((sum,v)=>sum+chars(v.record.text),0);
-    if(size>limit){
-      replacements.push("场景摘要共 "+size+" 字，超过 "+limit+" 字的份额");
+    const tokens=estimate(scenes.map(v=>v.record.text).join("\n\n"));
+    if(size>limit || tokens>(opts.allowance??Infinity)){
+      replacements.push(size>limit?"场景摘要共 "+size+" 字，超过作品自定上限 "+limit+" 字":"场景摘要约 "+tokens+" token，超过摘要层份额 "+opts.allowance+" token");
       for(const kind of ["部快照","卷摘要","章摘要"] as const){
         for(const u of remaining.filter(u=>u.kind===kind)){
           const ids=new Set(u.scenes.map(n=>n.sceneId!));

@@ -32,6 +32,7 @@ function Transfer({row,book,chapter}:{row:AuditRow;book:string;chapter:number}){
 export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexModel,saved}:Props){
   const job=useModelTask(),router=useRouter(),desk="/books/"+book+"/desk?chapter="+chapter+"&scene="+scene;
   const choices=useModelChoices(),{channel,effort,model}=choices;
+  const [mode,setMode]=useState("");
   const [preview,setPreview]=useState<Preview|null>(null),[id,setId]=useState(""),[result,setResult]=useState<PostResult|null>(null);
   const [items,setItems]=useState<MemoryItem[]>([]),[accepted,setAccepted]=useState<number[]>([]),[audit,setAudit]=useState<Audit>();
   const [scopes,setScopes]=useState<Scope[]>([]),[checked,setChecked]=useState<Checked|null>(null),[final,setFinal]=useState(false);
@@ -44,7 +45,7 @@ export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexMo
     setRedraft(i);
     const scope=i===null?null:scopes[i];
     const revise=i===null?undefined:{id,index:i,scope,target:scope==="所有作品"?"通用写作规则":dest[i]||"本书风格画像"};
-    setPreview(await act({action:"postPreview",purpose,chapter,sceneId:scene,channel,effort,model,revise}));
+    setPreview(await act({action:"postPreview",mode,purpose,chapter,sceneId:scene,channel,effort,model,revise}));
   }
   async function send(selected:number[]){
     const r=await job.generate({action:"postSend",book,id:preview!.id,selected});
@@ -73,6 +74,7 @@ export function PostWorkbench({book,title,purpose,chapter,scene,defaults,codexMo
   return <main className="document-page stack"><nav className="desk-nav"><a href={desk}>← 写作台</a><a href={"/books/"+book+"/ledger"}>记忆台账</a><a href={"/books/"+book+"/logs"}>调用日志</a></nav>
     <h1>{purpose} · 《{title}》{purpose==="按章审校"?"第 "+chapter+" 章":scene}</h1>
     {!preview&&<section className="panel stack"><ModelChoices defaults={defaults} codexModel={codexModel} {...choices}/>
+      {purpose==="按章审校"&&<label>本次上下文<select value={mode} onChange={e=>setMode(e.target.value)}><option value="">沿用作品或全局设置</option>{["全量","检索","自动"].map(m=><option key={m}>{m}</option>)}</select></label>}
       <button disabled={job.busy} onClick={()=>void job.work(()=>open())}>预览{purpose}资料</button></section>}
     {job.progress}{job.message&&<p role="status" className="hint">{job.message}</p>}
     {preview&&<ContextPreview key={preview.id} view={preview} recent={2} shorten={()=>{}} busy={job.busy} close={()=>setPreview(null)} send={sel=>void job.work(()=>send(sel))}/>}

@@ -4,7 +4,8 @@ import { scopedBlock,inBookContext } from "../context/scope.ts";
 import { workshopTarget } from "../workshop/proposals.ts";
 import { stepPrompt,checkFile,promptFile } from "../workshop/progress.ts";
 import { materialFiles } from "../context/materials.ts";
-import { summaryContext } from "../summaries/context.ts";
+import { readSettings,resolveModel } from "../model/settings.ts";
+import { summaryContext,summaryAllowance } from "../summaries/context.ts";
 import { summaryFile } from "../summaries/catalog.ts";
 import { checkedYaml } from "../store/library.ts";
 import { readText } from "../store/index.ts";
@@ -22,50 +23,23 @@ async function settingFiles(s:Snapshot){
   try{return (await materialFiles(scopedReader(s.book),s.root+"/设定",true,true)).filter(f=>/\.(md|ya?ml)$/i.test(f));}
   catch(e){if(e instanceof Error&&hasCode(e.cause,"ENOENT"))return [];throw e;}
 }
-function nameOf(file:string){return file.split("/").at(-1)!.replace(/\.md$/i,"");}
-function characterFiles(files:string[]){return files.filter(f=>/\/设定\/人物\/[^/]+\.md$/i.test(f));}
-// “其他.md”按人物表的行拆卡，选中老周不能把老钱整张卡一起发送。
-async function characterCards(files:string[]){
-  const groups=await Promise.all(characterFiles(files).map(async file=>{
-    const text=await readText(file),name=nameOf(file);
-    if(name==="其他"){
-      const lines=text.split(/\r?\n/);
-      const header=lines.findIndex(l=>/^\s*\|\s*人物\s*\|/.test(l));
-      if(header>=0){
-        const records=[];
-        for(const line of lines.slice(header+2)){
-          if(!/^\s*\|/.test(line))break;
-          const [,person,role]=line.split("|").map(c=>c.replace(/\*/g,"").trim());
-          if(person)records.push({file,name:person,full:[lines[header],lines[header+1],line].join("\n"),summary:person+"："+(role||"身份待补")});
-        }
-        if(records.length)return records;
-      }
-    }
-    return [{file,name,full:text,summary:identity(file,text)}];
-  }));
-  return groups.flat();
-}
+import { characterCards,characterFiles,nameOf } from "../entities/cards.ts";
 export async function roomCatalog(book:string):Promise<RoomCatalog>{
   const s=await planningOutline(book),files=await settingFiles(s);
   return {nodes:s.all.map(n=>({key:n.key,kind:n.kind,state:n.state,title:n.title,parent:s.all.find(p=>p.children.includes(n))?.key})),
     settings:files.map(f=>f.slice(s.root.length+1)),people:(await characterCards(files)).map(c=>c.name)};
 }
-function identity(file:string,text:string){
-  const name=nameOf(file),explicit=text.match(/^\s*(?:[-*]\s*)?(?:身份|职业)[：:]\s*(.+)$/m)?.[1];
-  if(explicit)return name+"："+explicit.trim();
-  const rows=text.split(/\r?\n/).filter(l=>/^\s*\|/.test(l)).map(l=>l.split("|").map(c=>c.replace(/\*/g,"").trim()));
-  const named=rows.filter(c=>c[1]&&c[2]&&(name==="其他"?!/^(人物|[-: ]+)$/.test(c[1]):c[1].includes(name)));
-  if(named.length)return named.map(c=>c[1]+"："+c[2]).join("\n");
-  return name+"："+(text.split(/\r?\n/).map(l=>l.trim()).find(l=>l&&!/^[>#|`~-]/.test(l))?.slice(0,90)??"身份待补");
-}
 function nodeText(n:OutlineNode){return n.title+"\n"+(n.plan?yaml(n.plan):n.body||"暂无内容");}
-export const assembleRoom=inBookContext(async function(book:string,sess:Session,input:RunInput,sessionPath?:string){
+export const assembleRoom=inBookContext(async function(book:string,sess:Session,input:RunInput,sessionPath?:string,allowance?:number){
   const block=scopedBlock(book);
   if(!tools.includes(input.tool))throw new StoreError("请选择构思工具。");
   const {tool}=input,s=await planningOutline(book),node=lookup(s,sess.节点);
   if((sess.类别==="结构评估"&&tool!=="结构评估") || (tool==="结构评估"&&sess.轮次.some(r=>r.工具!=="结构评估")))
     throw new StoreError("结构评估独立成会话，只出报告。请选择新建会话。");
   const template="_shared/提示词模板/"+tool+".md",meta=checkedYaml(await readText(s.root+"/book.yaml")).toJS()??{};
+  if(allowance===undefined && Number(meta.记忆版本)===3){
+    const settings=await readSettings();allowance=summaryAllowance(settings.检索设置,resolveModel(settings,tool,meta).window);
+  }
   const workshop=sess.工坊;
   const system=fillTemplate(await readText(template),meta),instructions=workshop?await stepPrompt(workshop.步骤):"";
   const blocks=[block(1,"规划指令 · "+tool,[template,s.root+"/book.yaml",...(workshop?[promptFile]:[])],system.text+(instructions?"\n\n"+instructions:""),system.missing)];
@@ -91,7 +65,7 @@ export const assembleRoom=inBookContext(async function(book:string,sess:Session,
     const memory=await materialFiles(scopedReader(book),s.root+"/记忆",true,true);
     if(Number(meta.记忆版本)===3){
       await fileBlock("台账",memory.filter(f=>!summaryFile(f)));
-      blocks.push((await summaryContext(s,meta,{part:node.part,planning:true},blocks.length+1)).block);
+      blocks.push((await summaryContext(s,meta,{part:node.part,planning:true,allowance},blocks.length+1)).block);
     }else await fileBlock("台账",memory);
     add("当前节点",node.file?[s.root+"/"+node.file]:[],nodeText(node));
     add("本会话已有轮次与作者决定",sessionPath?[sessionPath]:[],yaml({轮次:sess.轮次.map(r=>({工具:r.工具,通道:r.通道,方向:r.本轮方向,约束:r.本轮约束,追问对象:r.追问对象,追问:r.追问,原文:r.原文})),作者记录:sess.作者记录}));
@@ -116,7 +90,7 @@ export const assembleRoom=inBookContext(async function(book:string,sess:Session,
     const chapters=vols.flatMap(v=>v.children);
     add("章纲", [...new Set(chapters.map(c=>s.root+"/"+c.file))],yaml(chapters.map(c=>c.plan)));
     if(versioned){
-      const selected=await summaryContext(s,meta,{part:node.part,planning:true,volumes:vols.map(v=>v.n)},blocks.length+1);
+      const selected=await summaryContext(s,meta,{part:node.part,planning:true,allowance,volumes:vols.map(v=>v.n)},blocks.length+1);
       blocks.push(selected.block);
       local=selected.sceneIds.map(场景=>({场景}));
     }else add("已写场景摘要（不含正文）",[summary],yaml(local));

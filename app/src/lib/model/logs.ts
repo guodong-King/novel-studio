@@ -1,10 +1,12 @@
 import { dataNames, readData, writeData } from "../store/managed.ts";
 import { bookRoot } from "../store/library.ts";
 import { getPaths, StoreError } from "../store/paths.mjs";
+import type { Budget, exclusions } from "../context/budget.ts";
 import type { Block } from "../context/payload.ts";
 import type { ChannelId, Effort, Meta, ModelResult } from "./types.ts";
 
 export interface CallLog {
+  sceneId?:string; budget?:Budget; excluded?:ReturnType<typeof exclusions>; blindId?:string;
   effort?:Effort; isolationNotes?:string[];
   time: string; book: string; purpose: string; channel: ChannelId; model: string; durationMs: number;
   blocks: Omit<Block,"text">[]; system: string; input: string; meta: Meta; text: string;
@@ -13,14 +15,16 @@ export interface CallLog {
 export function logScope(book: string) { if (book !== "_shared") bookRoot(book); return book; }
 function summary(log: CallLog, key: string) {
   const { time, book, purpose, channel, model, effort, durationMs, usage, error } = log;
-  return { key, time, book, purpose, channel, model, effort, durationMs, usage, error };
+  return { key, time, book, purpose, channel, model, effort, durationMs, usage, error,sceneId:log.sceneId,
+    examples:log.blocks.filter(b=>b.selected&&b.example).map(b=>b.example!) };
 }
 export type LogRow = ReturnType<typeof summary>;
 const summaries = new Map<string, LogRow>();
-export async function saveLog(log: CallLog) {
+export async function saveLog(log: CallLog, withheld?:string) {
   logScope(log.book);
   if (!/^[\p{Script=Han}]+$/u.test(log.purpose)) throw new StoreError("调用用途不正确。");
   const key = log.time.slice(0,7) + "/" + log.time.replaceAll(":","-") + "_" + log.book + "_" + log.purpose + ".json";
+  if(withheld){await writeData(withheld,JSON.stringify(log,null,2));return withheld;}
   await writeData("logs/" + key, JSON.stringify(log, null, 2));
   summaries.set(getPaths().data + "/" + key, summary(log, key));
   return key;

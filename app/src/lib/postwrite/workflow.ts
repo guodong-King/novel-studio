@@ -42,7 +42,9 @@ export function parsePost(base:PostBase,raw:string):PostResult{
   }catch(e){result.warning=(e as Error).message;}
   return result;
 }
-type Session={book:string;created:number;base:PostBase;model:ReturnType<typeof resolveModel>;home:string;result?:PostResult;
+import { auditPackage } from "./audit-context.ts";
+import type { Budget } from "../context/budget.ts";
+type Session={budget?:Budget;book:string;created:number;base:PostBase;model:ReturnType<typeof resolveModel>;home:string;result?:PostResult;
   parent?:{id:string;index:number};plan?:{token:string;files:FileChange[]};sent?:boolean};
 const state=globalThis as typeof globalThis & {novelPost?:Map<string,Session>};
 const sessions=state.novelPost??=new Map<string,Session>();
@@ -71,10 +73,12 @@ export async function preparePost(book:string,req:PostRequest,channel?:ChannelId
   const model=resolveModel(settings,req.purpose,base.meta,channel,choices);
   for(const [key,value] of sessions)if(Date.now()-value.created>3600000)sessions.delete(key);
   if(sessions.size>=64)sessions.delete(sessions.keys().next().value!);
+  const audit=req.purpose==="按章审校"?await auditPackage(book,base,settings,model.window,req.mode):undefined;
+  if(audit)base.blocks=audit.blocks;
   const id=randomUUID();
-  sessions.set(id,{book,base,model,home:settings.Codex专用目录,created:Date.now(),parent:revise});
+  sessions.set(id,{budget:audit?.budget,book,base,model,home:settings.Codex专用目录,created:Date.now(),parent:revise});
   const notice=model.channel==="codex"?(await writingAccount(settings.Codex专用目录)).notice:"";
-  return {id,blocks:base.blocks,...model,notice};
+  return {id,blocks:base.blocks,budget:audit?.budget,...model,notice};
 }
 export function sendPost(book:string,id:string,selected:number[],job:string,signal?:AbortSignal){
   return exclusive(job,async s=>{
@@ -85,7 +89,7 @@ export function sendPost(book:string,id:string,selected:number[],job:string,sign
     for(const file of guards)if(await readText(file)!==p.base.sources[file])throw new StoreError("定稿或章表已变化，请刷新并重新预览。");
     const blocks=p.base.blocks.map(b=>({...b,selected:selected.includes(b.number)}));
     p.sent=true;
-    const r=await loggedCall({book,purpose:p.base.req.purpose,...p.model,blocks},s);
+    const r=await loggedCall({book,purpose:p.base.req.purpose,...p.model,budget:p.budget,blocks},s);
     const result=parsePost(p.base,r.text);
     if(p.parent){
       const parent=session(book,p.parent.id);

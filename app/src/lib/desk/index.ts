@@ -133,9 +133,10 @@ export function addDraft(book: string, id: string, text: string, origin?:DraftOr
     return name;
   });
 }
-export function chooseDraft(book: string, id: string, name: string) {
+export function chooseDraft(book: string, id: string, name: string, expectedSource?:string) {
   return edit(async () => {
     const scene = await requireConfirmed(book,id);
+    if(expectedSource!==undefined && scene.source!==expectedSource)throw new StoreError("节拍或正文已变化，未覆盖原稿。");
     const folder = draftsDir(book,id);
     const names = await draftNames(folder);
     if (!names.includes(name)) throw new StoreError("这个候选版本已不存在，请刷新。");
@@ -148,7 +149,7 @@ export function chooseDraft(book: string, id: string, name: string) {
     }));
     const selected = versions.find(v => v.name === name)!;
     for (const v of versions) if (v !== selected) await archiveVersion(scene.file, v.content);
-    await writeText(scene.file, selected.content);
+    await writeText(scene.file, selected.content,{content:scene.source});
     for (const n of names) {
       const file=folder+"/"+n;
       await removeData(file);

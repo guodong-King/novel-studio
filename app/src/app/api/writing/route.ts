@@ -5,11 +5,13 @@ import { previewSummary,generateSummary,reviewSummary,commitSummary } from "../.
 import type { SummaryKind } from "../../../lib/summaries/catalog";
 import { StoreError } from "../../../lib/store/paths.mjs";
 import { bookRoot } from "../../../lib/store/library";
-import { readSettings, saveSettings, resolveModel, type Settings } from "../../../lib/model/settings";
+import { readSettings, resolveModel, type Settings } from "../../../lib/model/settings";
 import { block, connectionBlocks } from "../../../lib/context/payload";
 import { cancelJob, exclusive, runJob } from "../../../lib/model";
 import { accountAction } from "../../../lib/model/codex-account";
 import { randomUUID } from "node:crypto";
+import { prepareBlind,generateBlind,submitBlind } from "../../../lib/desk/blind";
+import { switchDefault,saveGlobalSettings,type Ballot } from "../../../lib/desk/blind-records";
 import { getScene, collectExcerpt, adoptBeats, saveBeat, chooseDraft } from "../../../lib/desk";
 import { prepare, sendPreview, applyDecisions } from "../../../lib/desk/preview";
 import { positive } from "../../../lib/desk/format";
@@ -67,7 +69,7 @@ async function action(req: Request) {
   };
   switch (b.action) {
     case "cancel": cancelJob(jobId()); return {};
-    case "saveSettings": await saveSettings(b.settings as Settings); return {};
+    case "saveSettings": await saveGlobalSettings(b.settings as Settings); return {};
     case "codexLogin":
     case "codexLogout": {
       const action = b.action==="codexLogin" ? "login" : "logout";
@@ -92,6 +94,10 @@ async function action(req: Request) {
   const book = inputText(b.book);
   bookRoot(book);
   switch (b.action) {
+    case "blindPreview":return prepareBlind(book,inputText(b.sceneId),subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")});
+    case "blindGenerate":return generateBlind(book,inputText(b.sceneId),b.picks as Parameters<typeof generateBlind>[2],jobId(),req.signal);
+    case "blindSubmit":return submitBlind(book,inputText(b.sceneId),inputText(b.id),b.ballot as Ballot);
+    case "blindSwitch":await switchDefault(book);return {};
     case "scene": return getScene(book,inputText(b.sceneId));
     case "summaryPreview":return previewSummary(book,inputText(b.kind) as SummaryKind,inputText(b.key));
     case "summaryGenerate":return generateSummary(book,inputText(b.id),jobId(),req.signal);
@@ -148,7 +154,7 @@ async function action(req: Request) {
       const purpose=inputText(b.purpose) as PostPurpose;
       if(!postPurposes.includes(purpose))throw new StoreError("请选择定稿后的操作。");
       const revise=b.revise as Parameters<typeof preparePost>[4];
-      return preparePost(book,{purpose,chapter:positive(b.chapter),sceneId:b.sceneId?inputText(b.sceneId):undefined},
+      return preparePost(book,{mode:inputText(b.mode,"") as import("../../../lib/context/budget").Mode,purpose,chapter:positive(b.chapter),sceneId:b.sceneId?inputText(b.sceneId):undefined},
         subscriptionChoice(b.channel),{model:inputText(b.model,""),effort:inputText(b.effort,"")},revise);
     }
     case "postSend":{
@@ -168,8 +174,8 @@ async function action(req: Request) {
     }
     case "preview": {
       if (b.purpose !== "生成正文" && b.purpose !== "起草节拍" && b.purpose!=="局部修改" && b.purpose!=="反馈结果") throw new StoreError("请先选择写作任务。");
-      return prepare(book,{ purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,
-        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,reopen:b.reopen===true,restored:Array.isArray(b.restored)?b.restored.filter((l):l is string=>typeof l==="string"):[],whole:b.whole===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")});
+      return prepare(book,{ mode:inputText(b.mode,"") as import("../../../lib/context/budget").Mode,purpose:b.purpose, chapter:positive(b.chapter), sceneId: b.sceneId ? inputText(b.sceneId) : undefined,
+        options: { extra:inputText(b.extra,""), recent:b.recent === 2 ? 2 : 3,reopen:b.reopen===true,restored:Array.isArray(b.restored)?b.restored.filter((l):l is string=>typeof l==="string"):[],whole:b.whole===true } },subscriptionChoice(b.channel),{effort:inputText(b.effort,""),model:inputText(b.model,"")},inputText(b.previousId,""));
     }
     case "send": {
       if (!Array.isArray(b.selected) || !b.selected.every(n => Number.isInteger(n))) throw new StoreError("请选择要发送的资料。");
