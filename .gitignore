@@ -3,3 +3,10 @@ node_modules/
 data/
 .env.local
 *.tmp
+/import/
+/studio/books/
+/docs/v2结构迁移核对报告.md
+/docs/v3迁移核对报告.md
+/docs/首次导入核对报告.md
+/docs/痛点记录.md
+/.obsidian/
